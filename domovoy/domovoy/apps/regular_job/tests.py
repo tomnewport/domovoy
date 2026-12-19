@@ -2,7 +2,9 @@ from datetime import date, datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import Client, SimpleTestCase, TestCase
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 
 from pydantic import ValidationError
@@ -383,7 +385,7 @@ class ClaimTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.home = Home.objects.create(name="Home", overdue_bounty=50)
+        cls.home = Home.objects.create(name="Home")
         cls.alice, cls.bob = make_user("alice"), make_user("bob")
         Membership.objects.create(user=cls.alice, home=cls.home)
         Membership.objects.create(user=cls.bob, home=cls.home)
@@ -452,19 +454,12 @@ class ClaimTests(TestCase):
             next_assigned_due_date=timezone.now() - timedelta(days=4, hours=1),
         )
 
-    def test_helping_with_an_overdue_job_earns_a_bonus(self):
-        job = self.overdue_job()
-        # default 10 * (4 days overdue / 2 open days) * 50% bounty = 10
-        self.assertEqual(job.bonus, 10)
-        self.assertEqual(job.claim(self.bob), 20)
-
-    def test_the_assignee_gets_no_bonus(self):
+    def test_no_bonus_for_a_late_job(self):
+        # Someone else's job, 4 days overdue: only its own points, for
+        # whoever does it.
+        self.assertEqual(self.overdue_job().claim(self.bob), 10)
         self.assertEqual(self.overdue_job().claim(self.alice), 10)
-
-    def test_bonus_is_capped_at_ten_times_the_default(self):
-        job = self.overdue_job()
-        job.next_assigned_due_date = timezone.now() - timedelta(days=400)
-        self.assertEqual(job.bonus, 100)
+        self.assertEqual(self.scores(), {self.alice.id: 0, self.bob.id: 0})
 
     def test_claim_records_an_instance_and_reassigns(self):
         job = self.make_job(next_assigned_to=self.alice)
@@ -743,7 +738,7 @@ class ClaimOccurrenceTests(TestCase):
 
 
 class UpkeepTests(TestCase):
-    """The ideal points per week, and points actually done without bonuses."""
+    """The ideal points per week, and points actually done."""
 
     START = date(2026, 1, 5)  # a Monday
 
@@ -786,7 +781,7 @@ class UpkeepTests(TestCase):
         job(cls.other, "Not yours", [RuleDelay(days=1)], 50)
         now = timezone.now()
         RegularJobInstance.objects.create(
-            job=cls.weekly, value=8, bonus=3, completed_by=cls.alice, completed_at=now,
+            job=cls.weekly, value=5, completed_by=cls.alice, completed_at=now,
             due_at=now - timedelta(days=2),
         )
         RegularJobInstance.objects.create(
@@ -806,7 +801,6 @@ class UpkeepTests(TestCase):
         self.assertEqual(upkeep["ideal_per_week"], 19)
         self.assertEqual([j["name"] for j in upkeep["jobs"]], ["Feed the cat", "Bins"])
         self.assertEqual(len(upkeep["daily_points"]), 7)
-        # Today's 8 points included a bonus of 3: only 5 count.
         self.assertEqual(upkeep["daily_points"][-2:], [4, 5])
         # Yesterday: one on time, one with no due date. Today: one late.
         self.assertEqual(upkeep["daily_jobs"][-2:], [2, 1])
@@ -817,21 +811,6 @@ class UpkeepTests(TestCase):
     def test_only_your_homes(self):
         response = ApiClient(self.alice).get(f"/api/regular_jobs/v1/upkeep?home_id={self.other.id}")
         self.assertEqual(response.status_code, 404)
-
-    def test_claim_records_the_bonus(self):
-        job = self.weekly
-        job.next_assigned_to = self.bob  # someone else's job, overdue
-        job.next_assigned_due_date = timezone.now() - timedelta(days=3)
-        job.open_for_days = 1
-        job.save()
-        self.home.overdue_bounty = 100
-        self.home.save()
-        job.refresh_from_db()
-        expected_bonus = job.bonus
-        self.assertGreater(expected_bonus, 0)
-        job.claim(self.alice)
-        instance = job.instances.latest("completed_at")
-        self.assertEqual((instance.value, instance.bonus), (5 + expected_bonus, expected_bonus))
 
 
 class OneOffJobTests(TestCase):
@@ -998,3 +977,84 @@ class OneOffJobTests(TestCase):
         stats = ApiClient(self.alice).get(f"{self.API}/statistics?home_id={self.home.id}&days=7").json()
         bob = next(u for u in stats["users"] if u["id"] == self.bob.id)
         self.assertEqual(sum(bob["daily_scores"]), 60)
+
+
+class RemoveBonusesMigrationTests(TransactionTestCase):
+    """Migration 0004 takes overdue bonuses already awarded back out of
+    completions' points and members' scores."""
+
+    before = [("regular_job", "0003_one_off_jobs"), ("dmv_home", "0002_initial")]
+    after = [("regular_job", "0004_remove_overdue_bonuses")]
+
+    def migrate(self, targets):
+        executor = MigrationExecutor(connection)
+        executor.migrate(targets)
+        return executor.loader.project_state(targets).apps
+
+    def tearDown(self):
+        # Fully migrated again for whatever runs next.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_bonuses_are_taken_back(self):
+        apps = self.migrate(self.before)
+        User = apps.get_model("dmv_user", "DmvUser")
+        Home = apps.get_model("dmv_home", "Home")
+        Membership = apps.get_model("dmv_home", "Membership")
+        Job = apps.get_model("regular_job", "RegularJobDefinition")
+        Instance = apps.get_model("regular_job", "RegularJobInstance")
+
+        alice, bob, carol, dave = (
+            User.objects.create(username=f"{n}@example.com", email=f"{n}@example.com")
+            for n in ("alice", "bob", "carol", "dave")
+        )
+        home = Home.objects.create(name="Flat", base_score=100)
+        other = Home.objects.create(name="Elsewhere", base_score=40)
+        # Normalised scores: the lowest is 0.
+        Membership.objects.create(home=home, user=alice, score=17)
+        Membership.objects.create(home=home, user=bob, score=0)
+        Membership.objects.create(home=home, user=carol, score=0)
+        Membership.objects.create(home=other, user=alice, score=6)
+        Membership.objects.create(home=other, user=bob, score=0)
+        job = Job.objects.create(home=home, name="Bins", value_min=1, value_max=10, value_default=5)
+        elsewhere = Job.objects.create(
+            home=other, name="Gate", value_min=1, value_max=10, value_default=5
+        )
+
+        def done(job, user, value, bonus=0):
+            return Instance.objects.create(
+                job=job, completed_by=user, value=value, bonus=bonus, completed_at=timezone.now()
+            )
+
+        with_bonus = done(job, alice, 20, bonus=12)
+        plain = done(job, alice, 5)
+        carols = done(job, carol, 9, bonus=5)
+        left_since = done(job, dave, 7, bonus=3)  # dave is no longer a member
+        untouched = done(elsewhere, alice, 6)
+
+        apps = self.migrate(self.after)
+        Instance = apps.get_model("regular_job", "RegularJobInstance")
+        Membership = apps.get_model("dmv_home", "Membership")
+        Home = apps.get_model("dmv_home", "Home")
+
+        points = {i.id: (i.value, i.bonus) for i in Instance.objects.all()}
+        self.assertEqual(points[with_bonus.id], (8, 0))
+        self.assertEqual(points[plain.id], (5, 0))
+        self.assertEqual(points[carols.id], (4, 0))
+        self.assertEqual(points[left_since.id], (4, 0))
+        self.assertEqual(points[untouched.id], (6, 0))
+
+        def scores(home_name):
+            return {
+                m.user.username.split("@")[0]: m.score
+                for m in Membership.objects.filter(home__name=home_name).select_related("user")
+            }
+
+        # alice 17 - 12 = 5, bob 0, carol 0 - 5 = -5; then shifted up by 5,
+        # and the 5 taken off base_score. Each score + base_score drops by
+        # exactly the bonuses that member earned.
+        self.assertEqual(scores("Flat"), {"alice": 10, "bob": 5, "carol": 0})
+        self.assertEqual(Home.objects.get(name="Flat").base_score, 95)
+        # No bonuses there: nothing changes.
+        self.assertEqual(scores("Elsewhere"), {"alice": 6, "bob": 0})
+        self.assertEqual(Home.objects.get(name="Elsewhere").base_score, 40)

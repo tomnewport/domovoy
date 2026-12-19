@@ -67,9 +67,6 @@ const chartDates = computed(() => stats.dates.slice(-period))
         <span class="standings__share text-medium-emphasis">{{ share(member.points) }}%</span>
       </li>
     </ol>
-    <div class="text-body-small text-medium-emphasis mt-2">
-      These points include overdue bonuses; upkeep leaves them out.
-    </div>
 
     <div class="text-body-medium text-medium-emphasis mt-4 mb-2">Running total {{ periodLabel }}</div>
     <PointsRaceChart

@@ -7,7 +7,7 @@ import { isOneOff, JobClassification, ONE_OFF_ICON } from './utils'
 // One job on the task list: its name, one line of when and whose, and what
 // it's worth. Tapping it opens its card, where it's marked done (jobs are
 // done one at a time, so that's a deliberate step) or snoozed, and which
-// has the rest: the points range, the bonus breakdown, the home.
+// has the rest: the points range and the home.
 const {
   job,
   classification,
@@ -24,9 +24,8 @@ const {
 const jobStore = useRegularJobStore()
 const oneOff = computed(() => isOneOff(job))
 
-// What doing it earns you now: the usual points, plus the bonus for
-// picking up someone else's late job.
-const points = computed(() => job.value_default + (!mine && job.bonus ? job.bonus : 0))
+// What doing it earns you: the usual points, whoever does it and however late.
+const points = computed(() => job.value_default)
 
 const natural = (iso: string) => formatNaturalDateInline(new Date(iso))
 

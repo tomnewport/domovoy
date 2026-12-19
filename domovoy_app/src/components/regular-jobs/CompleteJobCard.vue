@@ -6,7 +6,6 @@ import {
   useRegularJobStore,
   type RegularJobDefinition
 } from '@/stores/regular-job'
-import { useCurrentUser } from '@/lookups/user'
 import { formatNaturalDate, formatNaturalDateInline } from '@/utils/dates'
 import { isOneOff, ONE_OFF_ICON } from './utils'
 const { jobDefinition, onClose } = defineProps<{
@@ -72,9 +71,6 @@ async function snooze(date: string) {
   }
 }
 
-const me = useCurrentUser()
-
-const mine = computed(() => me.value?.id === jobDefinition.next_assigned_to)
 const scheduled = computed(() => !!jobDefinition.next_assigned_due_date)
 const oneOff = computed(() => isOneOff(jobDefinition))
 const PRIORITY: Record<string, string> = { L: 'Low', M: 'Medium', H: 'High' }
@@ -156,10 +152,6 @@ const due = computed(() =>
         <template v-slot:prepend><v-icon icon="mdi-flag-outline"></v-icon></template>
         {{ PRIORITY[jobDefinition.criticality] ?? jobDefinition.criticality }} priority
       </v-list-item>
-      <v-list-item v-if="!mine && jobDefinition.bonus"
-        ><template v-slot:prepend> <v-icon icon="mdi-cash-clock"></v-icon> </template
-        >{{ jobDefinition.bonus }} bonus</v-list-item
-      >
     </v-list>
     <!-- Vuetify 4 sliders have no side margin; px-4 lines the labels up with the list. -->
     <v-slider

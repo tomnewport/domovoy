@@ -346,7 +346,7 @@ export interface paths {
          *     `ideal_per_week`: the points a week of every job done on schedule would
          *     earn (each job's occurrences per week, from its rules over a year, times
          *     its default value). `daily_points`: points actually earned each day of
-         *     the last `days`, without overdue bonuses. `daily_jobs`, `daily_on_time`
+         *     the last `days`. `daily_jobs`, `daily_on_time`
          *     and `daily_late`: jobs completed each day, and how many of those met or
          *     missed a due date. `jobs`: each job's share of the ideal.
          */
@@ -618,8 +618,6 @@ export interface components {
             /** Next Assigned Due Date */
             next_assigned_due_date?: string | null;
             rules: components["schemas"]["Ruleset"];
-            /** Bonus */
-            bonus: number;
             /** Waiting For */
             waiting_for: number | null;
         };

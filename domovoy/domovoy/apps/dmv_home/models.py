@@ -16,10 +16,6 @@ class Home(models.Model):
     d6_min = models.PositiveSmallIntegerField(default=1)
     d6_max = models.PositiveSmallIntegerField(default=6)
 
-    # Percentage that scales the bonus for doing someone else's overdue job;
-    # see RegularJobDefinition.bonus.
-    overdue_bounty = models.PositiveSmallIntegerField(default=50)
-
     def __str__(self):
         return self.name
 

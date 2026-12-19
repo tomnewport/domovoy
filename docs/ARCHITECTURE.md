@@ -43,7 +43,7 @@ The Django project lives in `domovoy/` and is split into three apps plus shared
 ### `dmv_home` — households
 
 - **`Home`** — a household. Holds the gamification knobs: `base_score`,
-  `d6_cost` / `d6_min` / `d6_max` (dice economy), and `overdue_bounty`.
+  and `d6_cost` / `d6_min` / `d6_max` (dice economy).
 - **`Membership`** — a user's place in a home, carrying their running `score`.
   `filter_available_dates()` filters a stream of candidate dates against the
   member's holidays.
@@ -110,8 +110,10 @@ dates, a human-readable `remark`) which is also stored on the job as
 
 `claim()` runs inside a transaction when a job is completed:
 
-1. Compute the awarded value (`validate_value` clamps to min/max) plus the
-   overdue **bonus** if a non-assignee rescues a late job.
+1. Compute the awarded value (`validate_value` clamps to min/max). There's no
+   bonus for picking up a late job: it raised the helper's score, so the
+   person behind was given even more jobs. Migration `regular_job` `0004`
+   took past bonuses back out.
 2. Add it to the completer's membership score.
 3. **Re-normalise:** subtract the minimum score across the home from everyone, so
    the lowest member sits at 0, and add that minimum to the home's `base_score`.

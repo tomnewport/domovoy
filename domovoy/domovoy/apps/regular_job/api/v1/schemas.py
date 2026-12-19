@@ -21,7 +21,7 @@ class JobCompletionSchema(Schema):
     job_id: int
     job_name: str
     home_id: int
-    value: int  # points earned, including any overdue bonus
+    value: int  # points earned
     completed_by_id: int
     completed_at: datetime
     due_at: Optional[datetime]
@@ -44,14 +44,9 @@ class RegularJobInstanceSchema(ModelSchema):
 
 class RegularJobDefinitionSchema(ModelSchema):
     rules: Ruleset
-    bonus: int
     # The one-off job that has to be done before this one can be, while it
     # hasn't been; null once it has (or if there's none).
     waiting_for: Optional[int]
-
-    @staticmethod
-    def resolve_bonus(obj):
-        return obj.bonus
 
     @staticmethod
     def resolve_waiting_for(obj):
