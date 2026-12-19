@@ -182,8 +182,10 @@ class RegularJobDefinition(models.Model):
                      apply), or else the top-ranked member's first available
                      date.
 
+        Only members with `job_assignment` take part.
+
         Returns None if there are no rules, no date within the search horizon
-        satisfies them, or the home has no members.
+        satisfies them, or no member takes part in job assignment.
         """
         solution = RuleComputeResult()
         rules = Ruleset.model_validate(self.rules)
@@ -195,7 +197,9 @@ class RegularJobDefinition(models.Model):
             return None
         # Users and holidays in two queries, whatever the number of members.
         all_members = list(
-            self.home.memberships.select_related("user").prefetch_related("holiday_set")
+            self.home.memberships.filter(job_assignment=True)
+            .select_related("user")
+            .prefetch_related("holiday_set")
         )
         if not all_members:  # nobody to assign
             return None
@@ -292,12 +296,18 @@ class RegularJobDefinition(models.Model):
             for membership in all_memberships:
                 if membership.user == user:
                     membership.score += total_value
+            # The lowest score among the members who are assigned jobs (or,
+            # if nobody is, among everyone). Someone left out of assignment
+            # may never score, and would otherwise hold this at 0 for ever,
+            # so scores would grow until everyone rolled the most dice.
             # 0 for a home with no members, so nothing is carried over.
-            min_score = min((m.score for m in all_memberships), default=0)
+            in_lottery = [m for m in all_memberships if m.job_assignment] or all_memberships
+            min_score = min((m.score for m in in_lottery), default=0)
 
-            # Now normalise - making the lowest score 0
+            # Now normalise - making that lowest score 0. A member left out of
+            # assignment can be below it; they stop at 0.
             for membership in all_memberships:
-                membership.score -= min_score
+                membership.score = max(membership.score - min_score, 0)
                 membership.save()
 
             self.home.base_score += min_score
@@ -367,6 +377,16 @@ class RegularJobDefinition(models.Model):
             self.next_assigned_start_date = None
             self.assignment_notes = None
         self.save()
+
+
+def reassign_jobs_of(user, home) -> None:
+    """Assign afresh the home's regular jobs currently assigned to `user`,
+    once they no longer take part in job assignment (or have left)."""
+    jobs = RegularJobDefinition.objects.filter(
+        home=home, next_assigned_to=user, kind=JobKind.REGULAR, active=True
+    )
+    for job in jobs:
+        job.adjust()
 
 
 class RegularJobInstance(models.Model):

@@ -93,11 +93,12 @@ Body — `UserRegistrationRequest`: `name_short`, `name_full`, `email`,
 ## Homes — `/api/homes/v1/`
 
 All endpoints require a **session key**. Users only ever see homes they are a
-member of.
+member of. Changing a home, its jobs or its members' access needs **edit
+access** (`home_access: "edit"`); members with view access get `403`.
 
 ### `GET /homes` — list my homes
 `200` → `list[HomeSchema]` (each with `id`, `name`, `description`, and
-`memberships` → `[{ score, user }]`).
+`memberships` → `[{ score, home_access, job_assignment, capacity_sharing, user }]`).
 
 ### `POST /homes` — create a home
 Body — `CreateHomeRequest` (`name` 3–100 chars, `description` ≤ 1000). The
@@ -107,7 +108,19 @@ Other users' home names are never checked, so they can't be discovered.
 
 ### `PATCH /homes/{home_id}` — update a home
 Body — `UpdateHomeRequest` (optional `name`, `description`). `403` if not a
-member; `409` if you have another home with the new name.
+member or without edit access; `409` if you have another home with the new name.
+
+### `PATCH /homes/{home_id}/members/{user_id}` — change a member's settings
+Body — `UpdateMembershipRequest`, all optional: `home_access` (`view`/`edit`),
+`job_assignment` (bool), `capacity_sharing` (`load`/`read`/`write`).
+- `home_access` and `job_assignment` need edit access. A home always keeps one
+  member with edit access (`400` otherwise).
+- `capacity_sharing` can only be changed by the member themselves (`403` for
+  anyone else).
+- Turning `job_assignment` off assigns the member's current jobs in the home to
+  someone else.
+
+`200` → `MembershipSchema`. `404` if either of you isn't a member.
 
 ### `GET /holidays` — list my holidays
 Those that haven't ended yet (a holiday runs to the end of its last day),
@@ -131,6 +144,8 @@ Only the owning user's holidays. `404` otherwise. `200` → empty.
 ## Regular jobs — `/api/regular_jobs/v1/`
 
 All endpoints require a **session key** and are scoped to the caller's homes.
+Creating, editing, deactivating and reactivating jobs need edit access in the
+job's home. With view access a member can do any job, and snooze their own.
 
 ### `GET /definitions` — list job definitions
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,

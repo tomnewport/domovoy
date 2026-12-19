@@ -22,13 +22,43 @@ class Home(models.Model):
         return self.name
 
 
+class HomeAccess(models.TextChoices):
+    """What a member can change in their home."""
+
+    VIEW = "view", "View"  # see the home and its jobs; do and snooze their own jobs
+    EDIT = "edit", "Edit"  # also the home's settings, its jobs and its members
+
+
+class CapacitySharing(models.TextChoices):
+    """What the home's other members see of this member's capacity, from
+    their commitments in all their homes. Only the member can change it."""
+
+    LOAD = "load", "Load only"  # how busy each slot is, as a percentage; no details
+    READ = "read", "Read-only"  # every commitment, in full
+    WRITE = "write", "Read-write"  # and edit those in the member's single-person homes
+
+
 class Membership(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memberships")
     home = models.ForeignKey(Home, on_delete=models.CASCADE, related_name="memberships")
     score = models.PositiveIntegerField(default=0)
 
+    home_access = models.CharField(
+        max_length=8, choices=HomeAccess.choices, default=HomeAccess.VIEW
+    )
+    # False: never picked by RegularJobDefinition.assign(), though they can
+    # still do jobs.
+    job_assignment = models.BooleanField(default=True)
+    capacity_sharing = models.CharField(
+        max_length=8, choices=CapacitySharing.choices, default=CapacitySharing.LOAD
+    )
+
     def __str__(self):
         return f"{self.user} in {self.home}"
+
+    @property
+    def can_edit(self) -> bool:
+        return self.home_access == HomeAccess.EDIT
 
     def filter_available_dates(self, candidate_dates):
         """Yield the candidate dates that don't fall in one of this member's holidays.

@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from pydantic import ValidationError
 
-from domovoy.apps.dmv_home.models import Holiday, Home, Membership
+from domovoy.apps.dmv_home.models import HomeAccess, Holiday, Home, Membership
 from domovoy.apps.regular_job.models import RegularJobDefinition, RegularJobInstance
 from domovoy.apps.regular_job.rules import (
     CalendarQuery,
@@ -314,6 +314,17 @@ class AssignmentTests(TestCase):
         self.assertEqual(result.remark, "Perfect")
         self.assertEqual([p.user_id for p in result.participants], [self.alice.id, self.bob.id])
 
+    def test_members_left_out_of_assignment_are_never_picked(self, *_):
+        self.alice_m.job_assignment = False  # alice would otherwise win
+        self.alice_m.save()
+        result = self.assign(self.make_job())
+        self.assertEqual(result.assignee, self.bob.id)
+        self.assertEqual([p.user_id for p in result.participants], [self.bob.id])
+
+    def test_nobody_in_assignment_means_no_assignment(self, *_):
+        Membership.objects.filter(home=self.home).update(job_assignment=False)
+        self.assertIsNone(self.assign(self.make_job()))
+
     def test_no_rules_means_no_assignment(self, *_):
         self.assertIsNone(self.assign(self.make_job(rules=())))
 
@@ -429,6 +440,21 @@ class ClaimTests(TestCase):
         self.home.refresh_from_db()
         self.assertEqual(self.home.base_score, 5)
 
+    def test_a_member_left_out_of_assignment_doesnt_hold_scores_down(self):
+        carol = make_user("carol")
+        Membership.objects.create(user=carol, home=self.home, job_assignment=False)
+        job = self.make_job()
+        job.claim(self.alice, 5)
+        job.claim(self.bob, 12)
+        # Normalised over alice and bob: carol, who never scores, would
+        # otherwise keep the lowest score at 0. She stops at 0.
+        self.assertEqual(self.scores(), {self.alice.id: 0, self.bob.id: 7, carol.id: 0})
+        self.home.refresh_from_db()
+        self.assertEqual(self.home.base_score, 5)
+        # She can still do a job.
+        job.claim(carol, 9)
+        self.assertEqual(self.scores(), {self.alice.id: 0, self.bob.id: 7, carol.id: 9})
+
     def test_single_member_home(self):
         home = Home.objects.create(name="Solo")
         Membership.objects.create(user=self.alice, home=home)
@@ -481,8 +507,8 @@ class JobApiPermissionTests(TestCase):
         cls.alice, cls.bob = make_user("alice"), make_user("bob")
         cls.home_a = Home.objects.create(name="A")
         cls.home_b = Home.objects.create(name="B")
-        Membership.objects.create(user=cls.alice, home=cls.home_a)
-        Membership.objects.create(user=cls.bob, home=cls.home_b)
+        Membership.objects.create(user=cls.alice, home=cls.home_a, home_access=HomeAccess.EDIT)
+        Membership.objects.create(user=cls.bob, home=cls.home_b, home_access=HomeAccess.EDIT)
         rules = Ruleset(rules=[RuleDelay(weeks=1)]).model_dump(mode="json")
         job = dict(value_max=10, value_min=1, value_default=5, rules=rules)
         cls.job_a = RegularJobDefinition.objects.create(home=cls.home_a, name="A's", **job)
@@ -532,6 +558,74 @@ class JobApiPermissionTests(TestCase):
 
     def test_requires_a_session(self):
         self.assertEqual(Client().get("/api/regular_jobs/v1/definitions").status_code, 401)
+
+
+@mock.patch("domovoy.apps.regular_job.models.random", return_value=0.5)
+@mock.patch("domovoy.apps.regular_job.models.randrange", return_value=3)
+class JobAccessTests(TestCase):
+    """With view access a member does (and snoozes) their own jobs; changing
+    the home's jobs needs edit access."""
+
+    API = "/api/regular_jobs/v1"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice, cls.bob = make_user("alice"), make_user("bob")
+        cls.home = Home.objects.create(name="Home")
+        cls.alice_m = Membership.objects.create(user=cls.alice, home=cls.home)  # view
+        cls.bob_m = Membership.objects.create(
+            user=cls.bob, home=cls.home, home_access=HomeAccess.EDIT
+        )
+        rules = Ruleset(rules=[RuleDelay(weeks=1)]).model_dump(mode="json")
+        job = dict(home=cls.home, value_max=10, value_min=1, value_default=5, rules=rules)
+        cls.alices = RegularJobDefinition.objects.create(name="Alice's", next_assigned_to=cls.alice, **job)
+        cls.bobs = RegularJobDefinition.objects.create(name="Bob's", next_assigned_to=cls.bob, **job)
+
+    def url(self, job, suffix=""):
+        return f"{self.API}/definitions/{job.id}{suffix}"
+
+    def test_view_access_cant_change_jobs(self, *_):
+        alice, bob = ApiClient(self.alice), ApiClient(self.bob)
+        one_off = bob.post_json(f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Once"})
+        self.assertEqual(one_off.status_code, 200)
+        new_job = {"name": "New job", "description": "", "value_max": 5, "value_min": 1, "value_default": 2}
+        responses = {
+            "create": alice.post_json(f"{self.API}/definitions?home_id={self.home.id}", new_job),
+            "edit": alice.patch_json(self.url(self.alices), {"name": "Renamed"}),
+            "create one-off": alice.post_json(
+                f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Mine"}
+            ),
+            "edit one-off": alice.patch_json(
+                f"{self.API}/one_off_jobs/{one_off.json()['id']}", {"name": "Mine"}
+            ),
+            "deactivate": alice.post(self.url(self.bobs, "/deactivate")),
+            "reactivate": alice.post(self.url(self.bobs, "/reactivate")),
+            "snooze someone else's": alice.post(self.url(self.bobs, "/snooze") + "?new_date=2030-01-01"),
+        }
+        self.assertEqual(
+            {k: r.status_code for k, r in responses.items()}, dict.fromkeys(responses, 403)
+        )
+        self.assertEqual(self.home.regular_jobs.filter(name__in=["New job", "Mine", "Renamed"]).count(), 0)
+        self.assertTrue(RegularJobDefinition.objects.get(pk=self.bobs.pk).active)
+
+    def test_view_access_does_and_snoozes_own_jobs(self, *_):
+        alice = ApiClient(self.alice)
+        self.assertEqual(alice.post(self.url(self.alices, "/snooze") + "?new_date=2030-01-01").status_code, 200)
+        self.assertEqual(alice.post_json(self.url(self.bobs, "/instances"), {"value": 3}).status_code, 200)
+
+    def test_edit_access_changes_any_job(self, *_):
+        bob = ApiClient(self.bob)
+        self.assertEqual(bob.patch_json(self.url(self.alices), {"name": "Renamed"}).status_code, 200)
+        self.assertEqual(bob.post(self.url(self.alices, "/snooze") + "?new_date=2030-01-01").status_code, 200)
+
+    def test_leaving_assignment_hands_on_current_jobs(self, *_):
+        response = ApiClient(self.bob).patch_json(
+            f"/api/homes/v1/homes/{self.home.id}/members/{self.alice.id}", {"job_assignment": False}
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertFalse(response.json()["job_assignment"])
+        self.alices.refresh_from_db()
+        self.assertEqual(self.alices.next_assigned_to, self.bob)
 
 
 class BeforeMidnightTests(SimpleTestCase):
@@ -662,8 +756,8 @@ class ClaimOccurrenceTests(TestCase):
     def setUpTestData(cls):
         cls.alice, cls.bob = make_user("alice"), make_user("bob")
         cls.home = Home.objects.create(name="Flat")
-        Membership.objects.create(user=cls.alice, home=cls.home)
-        Membership.objects.create(user=cls.bob, home=cls.home)
+        Membership.objects.create(user=cls.alice, home=cls.home, home_access=HomeAccess.EDIT)
+        Membership.objects.create(user=cls.bob, home=cls.home, home_access=HomeAccess.EDIT)
 
     def setUp(self):
         self.api = ApiClient(self.alice)
@@ -844,9 +938,9 @@ class OneOffJobTests(TestCase):
         cls.alice, cls.bob = make_user("alice"), make_user("bob")
         cls.home = Home.objects.create(name="Flat")
         cls.other = Home.objects.create(name="Elsewhere")
-        Membership.objects.create(user=cls.alice, home=cls.home)
-        Membership.objects.create(user=cls.bob, home=cls.home)
-        Membership.objects.create(user=cls.alice, home=cls.other)
+        Membership.objects.create(user=cls.alice, home=cls.home, home_access=HomeAccess.EDIT)
+        Membership.objects.create(user=cls.bob, home=cls.home, home_access=HomeAccess.EDIT)
+        Membership.objects.create(user=cls.alice, home=cls.other, home_access=HomeAccess.EDIT)
 
     def create(self, home=None, **fields):
         body = {"name": "Paint the shed", **fields}
@@ -1129,7 +1223,7 @@ class CycleTests(TestCase):
         simulate.assert_not_called()
         # Through the API, as the app edits rules.
         alice = make_user("alice")
-        Membership.objects.create(user=alice, home=home)
+        Membership.objects.create(user=alice, home=home, home_access=HomeAccess.EDIT)
         response = ApiClient(alice).patch_json(
             f"/api/regular_jobs/v1/definitions/{job.id}", {"rules": {"rules": [{"rule": "delay:v1", "weeks": 2}]}}
         )
@@ -1174,7 +1268,7 @@ class DeactivationTests(TestCase):
     def setUpTestData(cls):
         cls.alice = make_user("alice")
         cls.home = Home.objects.create(name="Flat")
-        Membership.objects.create(user=cls.alice, home=cls.home)
+        Membership.objects.create(user=cls.alice, home=cls.home, home_access=HomeAccess.EDIT)
 
     def setUp(self):
         self.client = ApiClient(self.alice)

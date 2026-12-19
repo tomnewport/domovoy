@@ -66,6 +66,9 @@ A user's place in a home and their running score.
 | `user` | FK → DmvUser (CASCADE) | `related_name="memberships"` |
 | `home` | FK → Home (CASCADE) | `related_name="memberships"` |
 | `score` | uint | Relative standing; periodically re-normalised so the lowest member is 0 |
+| `home_access` | `view` \| `edit`, default `view` | `edit`: change the home, its jobs and its members. A home's creator gets `edit`; members from before access levels were given `edit` by migration `0005`. |
+| `job_assignment` | bool, default true | False: never picked by `assign()`, and left out of finding the lowest score when normalising (they stop at 0). They can still do jobs. |
+| `capacity_sharing` | `load` \| `read` \| `write`, default `load` | What the home's other members see of this member's capacity (see [CAPACITY.md](CAPACITY.md)). Only the member can change it. |
 
 Method: `filter_available_dates(candidates)` — yields only candidate dates that
 don't fall inside one of the member's holidays.

@@ -4,7 +4,7 @@ from typing import Optional
 from ninja import Schema, ModelSchema
 from pydantic import constr
 
-from domovoy.apps.dmv_home.models import Home, Membership, Holiday
+from domovoy.apps.dmv_home.models import CapacitySharing, Home, HomeAccess, Membership, Holiday
 
 from domovoy.apps.dmv_user.api.v1.schemas import UserSchema
 
@@ -24,7 +24,13 @@ class MembershipSchema(ModelSchema):
 
     class Meta:
         model = Membership
-        fields = ["score"]
+        fields = ["score", "home_access", "job_assignment", "capacity_sharing"]
+
+
+class UpdateMembershipRequest(Schema):
+    home_access: Optional[HomeAccess] = None
+    job_assignment: Optional[bool] = None
+    capacity_sharing: Optional[CapacitySharing] = None
 
 
 class HomeSchema(ModelSchema):

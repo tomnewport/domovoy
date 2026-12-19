@@ -105,8 +105,36 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Home */
+        /**
+         * Update Home
+         * @description Needs edit access.
+         */
         patch: operations["domovoy_apps_dmv_home_api_v1_api_update_home"];
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Membership
+         * @description Change a member's access, job assignment or capacity sharing.
+         *
+         *     Access and job assignment need edit access, and a home always keeps at
+         *     least one member with edit access. Capacity sharing can only be changed
+         *     by the member themselves. Turning job assignment off assigns their
+         *     current jobs in the home to someone else.
+         */
+        patch: operations["domovoy_apps_dmv_home_api_v1_api_update_membership"];
         trace?: never;
     };
     "/api/homes/v1/holidays": {
@@ -281,6 +309,8 @@ export interface paths {
          *     job's `next_assigned_date` as you saw it), refused with 409 if that
          *     occurrence has since been dealt with, so a stale snooze can't move the
          *     next one instead.
+         *
+         *     With view access, only a job assigned to you.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_snooze"];
         delete?: never;
@@ -302,7 +332,7 @@ export interface paths {
          * Deactivate
          * @description Take a job out of use without deleting it: it's no longer listed (see
          *     `include_inactive`) or assigned, and leaves the upkeep ideal. Its
-         *     completions, and the points they earned, stay.
+         *     completions, and the points they earned, stay. Needs edit access.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_deactivate"];
         delete?: never;
@@ -323,6 +353,7 @@ export interface paths {
         /**
          * Reactivate
          * @description Put a deactivated job back in use; a regular job is assigned afresh.
+         *     Needs edit access.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_reactivate"];
         delete?: never;
@@ -523,6 +554,21 @@ export interface components {
              * @default 0
              */
             score: number;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
             user: components["schemas"]["UserSchema"];
         };
         /** UserSchema */
@@ -544,6 +590,26 @@ export interface components {
             name?: string | null;
             /** Description */
             description?: string | null;
+        };
+        /**
+         * CapacitySharing
+         * @description What the home's other members see of this member's capacity, from
+         *     their commitments in all their homes. Only the member can change it.
+         * @enum {string}
+         */
+        CapacitySharing: "load" | "read" | "write";
+        /**
+         * HomeAccess
+         * @description What a member can change in their home.
+         * @enum {string}
+         */
+        HomeAccess: "view" | "edit";
+        /** UpdateMembershipRequest */
+        UpdateMembershipRequest: {
+            home_access?: components["schemas"]["HomeAccess"] | null;
+            /** Job Assignment */
+            job_assignment?: boolean | null;
+            capacity_sharing?: components["schemas"]["CapacitySharing"] | null;
         };
         /** HolidaySchema */
         HolidaySchema: {
@@ -580,6 +646,21 @@ export interface components {
              * @default 0
              */
             score: number;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
             home: components["schemas"]["HomeOnlySchema"];
         };
         /** UpdateHolidaySchema */
@@ -1154,6 +1235,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_update_membership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipSchema"];
+                };
             };
         };
     };
