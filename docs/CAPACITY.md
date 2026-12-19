@@ -29,10 +29,11 @@ assignment, scores or holidays. Linking them may come later
   slot they normally have available. For example: weekday mornings and
   afternoons 100%, weekday evenings 50%, weekends 0%. Without it, evenings and
   weekends would look free.
-- **Commitment.** Belongs to a home and applies to chosen members of it, its
-  **participants** (all members by default). Personal commitments live in a home
-  where you are the only member. It has a name, a description, tags, and a
-  status: **confirmed** or **tentative** (pencilled in).
+- **Commitment.** Belongs to a home and involves **all** of that home's
+  members. Personal commitments live in a home where you are the only member.
+  A person's commitments are those of every home they belong to, added
+  together. It has a name, a description, tags, and a status: **confirmed** or
+  **tentative** (pencilled in).
 - **Part.** A commitment has one or more parts. A part is either a single
   block (a week at 50%) or a repeating pattern (one evening every two weeks for
   three months). A part can have a **preparation** phase before each occurrence
@@ -69,7 +70,6 @@ JSON validated by Pydantic, as the job `rules` are.
 | `name` | char(128) | |
 | `description` | text | |
 | `status` | `confirmed` \| `tentative` | |
-| `participants` | M2M → Membership | Defaults to all current members. Members who join later are not added. |
 | `tags` | M2M → Tag | |
 | `created_by`, `updated_by` | FK → DmvUser | Others can edit your commitments, so record who did. |
 | `created_at`, `updated_at` | datetime | |
@@ -140,7 +140,7 @@ name (ignoring case) across their homes.
 | `Home` | `capacity_enabled` | bool, default false |
 | `Membership` | `home_access` | `view` (default) or `edit`. A home's creator gets `edit`. Existing memberships migrate to `edit`, so nothing changes for current users. |
 | `Membership` | `job_assignment` | bool, default true. False means `assign()` never picks them. |
-| `Membership` | `capacity_sharing` | `weekly` (default), `read` or `write`. Only the member can change it. |
+| `Membership` | `capacity_sharing` | `busy` (free/busy, the default), `read` or `write`. Only the member can change it. |
 | `DmvUser` | `timezone` | IANA name, default `Europe/London` |
 | `DmvUser` | `slot_times` | JSON; the slot defaults above |
 | `DmvUser` | `normal_capacity` | JSON; 7 days × 3 slots of % |
@@ -152,8 +152,8 @@ the job app's `stats.py`), so the permission rules are applied in one place.
 
 1. **Expand** each part into occurrences. For each occurrence, add the load of
    its preparation days (immediately before its start), its main days and its
-   wrap-up days. Only the phase's `weekdays` count. Each participant gets the
-   same load.
+   wrap-up days. Only the phase's `weekdays` count. Every member of the home
+   gets the same load.
 2. **Sum** per person, date and slot, across every commitment in every home
    they belong to. Homes with capacity switched off still count: the time is
    spent either way.
@@ -177,13 +177,13 @@ Viewer V and member X share a home H, and X's membership of H has
 | | V sees | V can change |
 | --- | --- | --- |
 | Commitments in homes V belongs to | All of them, in full (any `home_access`) | With `edit` access in that home |
-| X's other commitments, L = `weekly` | X's weekly utilisation only | Nothing |
+| X's other commitments, L = `busy` | **Free/busy**, as in Outlook: X's load in every slot, confirmed and tentative, and X's normal capacity. No names, descriptions, tags, milestones or home names. | Nothing |
 | L = `read` | All of X's commitments in all X's homes, in full, including those homes' names | Nothing |
-| L = `write` | As `read` | Commitments where X is the **only** participant, in any home. V can also create commitments for X in H, or in any home where X is the only member. |
+| L = `write` | As `read` | Commitments in X's single-person homes, and creating new ones there |
 
-- A commitment shared with other people stays read-only to V, unless V has
-  `edit` access in its home. Otherwise V could change Z's calendar without any
-  access to Z.
+- Commitments in X's other shared homes stay read-only to V, even with
+  `write`. They involve that home's other members, so changing them would
+  change the calendars of people V has no access to.
 - If V shares several homes with X, the highest level applies.
 - An invite can propose a sharing level. The joining member sees it, can lower
   it, and is the only person who can change it later.
@@ -200,10 +200,8 @@ Per slot, a person's **free** capacity = max(0, normal capacity − load).
 - **Union** (time someone could work, largely asynchronously) = the sum of their
   free capacity, with how many of them are free.
 
-Slot-level figures only include members whose detail V can see: V, and members
-sharing `read` or `write`. Members sharing `weekly` are shown alongside at week
-level only. In a two-person home, a slot-level overlap would otherwise reveal
-most of the other person's calendar.
+Both use free/busy, which every sharing level includes, so they work at slot
+level for every member.
 
 ## Editing patterns
 
@@ -255,11 +253,12 @@ coming weeks.
   stripes, one per slot, coloured by utilisation.
 - **Commitments on it.** Commitments are drawn as bars across their days, the
   way `profile/HolidayCalendar.vue` draws holidays. Preparation and wrap-up are
-  lighter, and tentative commitments are hatched.
+  lighter, and tentative commitments are hatched. A member shared as free/busy
+  shows the coloured slots only, without bars or names.
 - **Zoom.** Zoomed out shows colour only, with the whole year on screen. Zoomed
   in, rows are taller, with commitment names.
-- **Whose capacity.** Me, any member whose capacity I can see, their overlap,
-  or their union. A tag filter narrows it to one type of work.
+- **Whose capacity.** Me, any member of a home I share with them, their
+  overlap, or their union. A tag filter narrows it to one type of work.
 - **Milestones for review.** Always visible beside the calendar: overdue first,
   then the next 14 days. Reviewing *needs change* opens the editor at that part.
 - **Totals.** Hours by tag and by phase (main, preparation, wrap-up), per week,
@@ -278,14 +277,14 @@ fine. Virtualise only if several years scroll at once.
 
 Under `/api/capacity/v1/`:
 
-- `GET load?from=&to=&people=` returns per person the granularity it is allowed
-  (`slot` or `week`) and the cells, with load, normal capacity, and commitment
-  ids where visible.
+- `GET load?from=&to=&people=` returns per person and slot the confirmed and
+  tentative load and the normal capacity. Commitment ids are included only
+  where the viewer may see details.
 - `GET|POST|PATCH|DELETE commitments`, with their parts and milestone
   definitions.
 - `PATCH parts/{id}?dry_run=true` returns the variation plan described above.
 - `POST preview` takes a draft commitment, or edits to one, and a range. It
-  returns each participant's load before and after.
+  returns each member's load before and after.
 - `GET milestones?due_before=`, `POST milestones/{id}/review`.
 - `GET totals?from=&to=&group=week|month`.
 
@@ -297,7 +296,9 @@ Under `/api/capacity/v1/`:
 - **Timezones.** Slots use the person's timezone, because one person's
   capacity spans homes. #33 (a timezone per home, for job deadlines) is
   separate.
-- **Joining homes.** There is no way to join a home yet. Membership rows are
+- **Joining homes.** Joining a home adds all its commitments to your load,
+  including ones planned before you joined. Leaving removes them. There is no
+  way to join a home yet. Membership rows are
   only created with a new home. Invites will be links, because email isn't sent
   (#12).
 - **Home names** are unique across all users, which stops everyone having a
