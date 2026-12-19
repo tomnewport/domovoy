@@ -206,7 +206,7 @@ function openCard(job: RegularJobDefinition) {
         aria-label="Search jobs"
         hide-details
         single-line
-        class="mx-4"
+        class="todo-search"
         @keydown.escape="searchTerm = null"
       />
     </template>
@@ -391,6 +391,14 @@ function openCard(job: RegularJobDefinition) {
 <style scoped>
 .todo-list {
   padding-bottom: 24px !important;
+  /* On a wide screen, a readable column rather than the full width. */
+  max-width: 760px;
+  margin: 0 auto;
+}
+.todo-search {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 16px;
 }
 .todo-fold {
   min-height: 44px;

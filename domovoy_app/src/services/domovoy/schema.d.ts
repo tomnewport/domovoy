@@ -57,6 +57,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description Your capacity settings.
+         */
+        get: operations["domovoy_apps_dmv_user_api_v1_api_get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Settings
+         * @description Change any of your capacity settings.
+         */
+        patch: operations["domovoy_apps_dmv_user_api_v1_api_update_settings"];
+        trace?: never;
+    };
     "/api/users/v1/hashcash": {
         parameters: {
             query?: never;
@@ -105,8 +129,127 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Home */
+        /**
+         * Update Home
+         * @description Needs edit access.
+         */
         patch: operations["domovoy_apps_dmv_home_api_v1_api_update_home"];
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Member
+         * @description Leave a home (with your own user id), or remove someone else, which
+         *     needs edit access. A home can't be left empty, or without a member with
+         *     edit access. The member's current jobs in the home are handed on.
+         */
+        delete: operations["domovoy_apps_dmv_home_api_v1_api_remove_member"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Membership
+         * @description Change a member's access, job assignment or capacity sharing.
+         *
+         *     Access and job assignment need edit access, and a home always keeps at
+         *     least one member with edit access. Capacity sharing can only be changed
+         *     by the member themselves. Turning job assignment off assigns their
+         *     current jobs in the home to someone else.
+         */
+        patch: operations["domovoy_apps_dmv_home_api_v1_api_update_membership"];
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Invites
+         * @description The home's invites that can still be used, newest first. Needs edit access.
+         */
+        get: operations["domovoy_apps_dmv_home_api_v1_api_list_invites"];
+        put?: never;
+        /**
+         * Create Invite
+         * @description A link for someone to join the home, valid once for `days_valid` days.
+         *     Needs edit access. The token is only returned here.
+         */
+        post: operations["domovoy_apps_dmv_home_api_v1_api_create_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Invite
+         * @description Withdraw an invite. Needs edit access.
+         */
+        delete: operations["domovoy_apps_dmv_home_api_v1_api_revoke_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Invite
+         * @description What joining with this invite would mean, for the logged-in user.
+         */
+        get: operations["domovoy_apps_dmv_home_api_v1_api_preview_invite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/invites/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invite
+         * @description Join the home, choosing what to share: no more than the invite asks.
+         */
+        post: operations["domovoy_apps_dmv_home_api_v1_api_accept_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/homes/v1/holidays": {
@@ -281,6 +424,8 @@ export interface paths {
          *     job's `next_assigned_date` as you saw it), refused with 409 if that
          *     occurrence has since been dealt with, so a stale snooze can't move the
          *     next one instead.
+         *
+         *     With view access, only a job assigned to you.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_snooze"];
         delete?: never;
@@ -302,7 +447,7 @@ export interface paths {
          * Deactivate
          * @description Take a job out of use without deleting it: it's no longer listed (see
          *     `include_inactive`) or assigned, and leaves the upkeep ideal. Its
-         *     completions, and the points they earned, stay.
+         *     completions, and the points they earned, stay. Needs edit access.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_deactivate"];
         delete?: never;
@@ -323,6 +468,7 @@ export interface paths {
         /**
          * Reactivate
          * @description Put a deactivated job back in use; a regular job is assigned afresh.
+         *     Needs edit access.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_reactivate"];
         delete?: never;
@@ -394,6 +540,281 @@ export interface paths {
          *     missed a due date. `jobs`: each job's share of the ideal.
          */
         get: operations["domovoy_apps_regular_job_api_v1_api_home_upkeep"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List People
+         * @description You, and the members of your homes that have the planner on.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Load
+         * @description Load per day and slot, and weekly utilisation, for `people` (by
+         *     default, you) from `start` to `end`, widened to whole weeks. With `tag`,
+         *     only work with that tag, and only for people who share more than their
+         *     load.
+         *
+         *     Totals always count every home a person belongs to. Commitments and their
+         *     bars are included only where you may see them in full.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_load"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/commitments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Commitments
+         * @description The commitments you may see in full: those of your homes, and all
+         *     those of anyone sharing more than their load with you. Narrow them to one
+         *     home, or to those involving one person.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_commitments"];
+        put?: never;
+        /**
+         * Create Commitment
+         * @description In a home with the planner on that you can edit, or in the
+         *     single-person home of someone who shares read-write with you.
+         */
+        post: operations["domovoy_apps_capacity_api_v1_api_create_commitment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/commitments/{commitment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Commitment */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_commitment"];
+        put?: never;
+        post?: never;
+        /** Delete Commitment */
+        delete: operations["domovoy_apps_capacity_api_v1_api_delete_commitment"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Commitment
+         * @description Change a commitment. With `parts`, each part's occurrences are planned
+         *     first (docs/CAPACITY.md, "Editing patterns"): occurrences that never
+         *     varied follow a changed pattern; varied ones it would move or remove need
+         *     a decision in `decisions`. Without one for each, nothing is saved and the
+         *     answer is 409 with the questions. `dry_run` only plans.
+         */
+        patch: operations["domovoy_apps_capacity_api_v1_api_update_commitment"];
+        trace?: never;
+    };
+    "/api/capacity/v1/parts/{part_id}/occurrences/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Occurrence
+         * @description Move one occurrence (`start`), change its length, or cancel it. The
+         *     pattern stays as it is.
+         */
+        patch: operations["domovoy_apps_capacity_api_v1_api_change_occurrence"];
+        trace?: never;
+    };
+    "/api/capacity/v1/homes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Homes
+         * @description The homes you can add commitments to: those you can edit, and the
+         *     single-person homes of anyone sharing read-write with you, with the
+         *     planner on.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_homes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Each member's load from `start` to `end` without and with a draft: a
+         *     new commitment for `home_id`, or changes to `commitment_id`. Nothing is
+         *     saved. Questions without a decision take their default (keep the
+         *     variation; remove those past the end).
+         */
+        post: operations["domovoy_apps_capacity_api_v1_api_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Milestones
+         * @description Milestones to review, soonest first: those not yet reviewed that are
+         *     overdue, then all those due from today to `due_before` (by default, two
+         *     weeks ahead). For the commitments involving `person` (by default, you)
+         *     that you can see in full.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_milestones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/milestones/{milestone_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Milestone
+         * @description Anyone who can change the commitment can review its milestones.
+         *     `pending` takes a review back.
+         */
+        post: operations["domovoy_apps_capacity_api_v1_api_review_milestone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Totals
+         * @description Hours by tag and phase, per period, from `start` to `end` widened to
+         *     whole periods, for `person` (by default, you) across all their homes.
+         *     Only for people who share more than their load.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tags
+         * @description The tags in the homes of `person` (by default, you), one spelling
+         *     each. Only for people who share more than their load.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/free": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Free
+         * @description Shared free time per day and slot, from `start` to `end` widened to
+         *     whole weeks: when all of `people` are free (`overlap`), or how much free
+         *     time they have between them (`union`). From their load per slot only, so
+         *     it works for anyone you can see and shows nothing of their commitments.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_free"];
         put?: never;
         post?: never;
         delete?: never;
@@ -483,6 +904,80 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * DayCapacity
+         * @description How much of each part of a day is normally available, in %.
+         */
+        DayCapacity: {
+            /** Morning */
+            morning: number;
+            /** Afternoon */
+            afternoon: number;
+            /** Evening */
+            evening: number;
+        };
+        /** SlotTime */
+        SlotTime: {
+            /**
+             * Start
+             * Format: time
+             */
+            start: string;
+            /**
+             * End
+             * Format: time
+             */
+            end: string;
+        };
+        /**
+         * SlotTimes
+         * @description When each part of the day is, in the person's own timezone. In order,
+         *     not overlapping, within one day.
+         */
+        SlotTimes: {
+            /**
+             * @default {
+             *       "start": "08:00:00",
+             *       "end": "13:00:00"
+             *     }
+             */
+            morning: components["schemas"]["SlotTime"];
+            /**
+             * @default {
+             *       "start": "13:00:00",
+             *       "end": "18:00:00"
+             *     }
+             */
+            afternoon: components["schemas"]["SlotTime"];
+            /**
+             * @default {
+             *       "start": "18:00:00",
+             *       "end": "23:00:00"
+             *     }
+             */
+            evening: components["schemas"]["SlotTime"];
+        };
+        /**
+         * UserSettingsSchema
+         * @description For the capacity planner: your timezone (an IANA name), when your
+         *     morning, afternoon and evening are in it, and how much of each you
+         *     normally have available, in %, Monday first.
+         */
+        UserSettingsSchema: {
+            /** Timezone */
+            timezone: string;
+            slot_times: components["schemas"]["SlotTimes"];
+            /** Normal Capacity */
+            normal_capacity: components["schemas"]["DayCapacity"][];
+        };
+        /** UpdateUserSettingsRequest */
+        UpdateUserSettingsRequest: {
+            /** Timezone */
+            timezone?: string | null;
+            slot_times?: components["schemas"]["SlotTimes"] | null;
+            /** Normal Capacity */
+            normal_capacity?: components["schemas"]["DayCapacity"][] | null;
+        };
         /** HashcashConfig */
         HashcashConfig: {
             /** Version */
@@ -513,6 +1008,11 @@ export interface components {
             name: string;
             /** Description */
             description?: string | null;
+            /**
+             * Capacity Enabled
+             * @default false
+             */
+            capacity_enabled: boolean;
             /** Memberships */
             memberships: components["schemas"]["MembershipSchema"][];
         };
@@ -523,6 +1023,21 @@ export interface components {
              * @default 0
              */
             score: number;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
             user: components["schemas"]["UserSchema"];
         };
         /** UserSchema */
@@ -544,6 +1059,149 @@ export interface components {
             name?: string | null;
             /** Description */
             description?: string | null;
+            /** Capacity Enabled */
+            capacity_enabled?: boolean | null;
+        };
+        /**
+         * CapacitySharing
+         * @description What the home's other members see of this member's capacity, from
+         *     their commitments in all their homes. Only the member can change it.
+         * @enum {string}
+         */
+        CapacitySharing: "load" | "read" | "write";
+        /**
+         * HomeAccess
+         * @description What a member can change in their home.
+         * @enum {string}
+         */
+        HomeAccess: "view" | "edit";
+        /** UpdateMembershipRequest */
+        UpdateMembershipRequest: {
+            home_access?: components["schemas"]["HomeAccess"] | null;
+            /** Job Assignment */
+            job_assignment?: boolean | null;
+            capacity_sharing?: components["schemas"]["CapacitySharing"] | null;
+        };
+        /** CreatedInviteSchema */
+        CreatedInviteSchema: {
+            /** ID */
+            id?: number | null;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
+        };
+        /**
+         * CreateInviteRequest
+         * @description The settings the new member's membership will have. They can choose to
+         *     share less than `capacity_sharing`, never more.
+         */
+        CreateInviteRequest: {
+            /** @default view */
+            home_access: components["schemas"]["HomeAccess"];
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /** @default load */
+            capacity_sharing: components["schemas"]["CapacitySharing"];
+            /**
+             * Days Valid
+             * @default 7
+             */
+            days_valid: number;
+        };
+        /** InviteSchema */
+        InviteSchema: {
+            /** ID */
+            id?: number | null;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** InvitePreviewSchema */
+        InvitePreviewSchema: {
+            /** Home Id */
+            home_id: number;
+            /** Home Name */
+            home_name: string;
+            /** Invited By */
+            invited_by: string;
+            home_access: components["schemas"]["HomeAccess"];
+            /** Job Assignment */
+            job_assignment: boolean;
+            capacity_sharing: components["schemas"]["CapacitySharing"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Already Member */
+            already_member: boolean;
+        };
+        /** HomeOnlySchema */
+        HomeOnlySchema: {
+            /** ID */
+            id?: number | null;
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Capacity Enabled
+             * @default false
+             */
+            capacity_enabled: boolean;
+        };
+        /** AcceptInviteRequest */
+        AcceptInviteRequest: {
+            capacity_sharing: components["schemas"]["CapacitySharing"];
         };
         /** HolidaySchema */
         HolidaySchema: {
@@ -563,15 +1221,6 @@ export interface components {
             to_date: string;
             membership: components["schemas"]["MembershipWithHomeSchema"];
         };
-        /** HomeOnlySchema */
-        HomeOnlySchema: {
-            /** ID */
-            id?: number | null;
-            /** Name */
-            name: string;
-            /** Description */
-            description?: string | null;
-        };
         /** MembershipWithHomeSchema */
         MembershipWithHomeSchema: {
             user: components["schemas"]["UserSchema"];
@@ -580,6 +1229,21 @@ export interface components {
              * @default 0
              */
             score: number;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
             home: components["schemas"]["HomeOnlySchema"];
         };
         /** UpdateHolidaySchema */
@@ -958,6 +1622,679 @@ export interface components {
             /** Points Per Week */
             points_per_week: number;
         };
+        /**
+         * Detail
+         * @enum {string}
+         */
+        Detail: "full" | "load";
+        /**
+         * PersonSchema
+         * @description Someone whose capacity you can see.
+         */
+        PersonSchema: {
+            user: components["schemas"]["UserSchema"];
+            /** Me */
+            me: boolean;
+            detail: components["schemas"]["Detail"];
+            sharing: components["schemas"]["CapacitySharing"] | null;
+            /** Home Ids */
+            home_ids: number[];
+        };
+        /**
+         * BarSchema
+         * @description One phase of one occurrence, to draw across its days.
+         */
+        BarSchema: {
+            /** Commitment Id */
+            commitment_id: number;
+            /** Part Id */
+            part_id: number;
+            /** Occurrence Index */
+            occurrence_index: number;
+            phase: components["schemas"]["PhaseName"];
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+        };
+        /**
+         * CommitmentStatus
+         * @enum {string}
+         */
+        CommitmentStatus: "confirmed" | "tentative";
+        /** CommitmentSummarySchema */
+        CommitmentSummarySchema: {
+            /** Id */
+            id: number;
+            /** Home Id */
+            home_id: number;
+            /** Home Name */
+            home_name: string;
+            /** Name */
+            name: string;
+            status: components["schemas"]["CommitmentStatus"];
+            /** Tags */
+            tags: string[];
+            /** Can Change */
+            can_change: boolean;
+        };
+        /** DayLoadSchema */
+        DayLoadSchema: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            confirmed: components["schemas"]["SlotValues"];
+            tentative: components["schemas"]["SlotValues"];
+        };
+        /** LoadSchema */
+        LoadSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** People */
+            people: components["schemas"]["PersonLoadSchema"][];
+            /** Commitments */
+            commitments: components["schemas"]["CommitmentSummarySchema"][];
+            /** Bars */
+            bars: components["schemas"]["BarSchema"][];
+            /** Milestones */
+            milestones: components["schemas"]["MilestoneSchema"][];
+        };
+        /**
+         * MilestoneReview
+         * @enum {string}
+         */
+        MilestoneReview: "pending" | "on_track" | "needs_change";
+        /** MilestoneSchema */
+        MilestoneSchema: {
+            /** Id */
+            id: number;
+            /** Commitment Id */
+            commitment_id: number;
+            /** Commitment Name */
+            commitment_name: string;
+            /** Home Name */
+            home_name: string;
+            /** Part Id */
+            part_id: number | null;
+            /** Part Name */
+            part_name: string | null;
+            /** Occurrence Index */
+            occurrence_index: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            review: components["schemas"]["MilestoneReview"];
+            /** Review Notes */
+            review_notes: string;
+            /** Reviewed By Name */
+            reviewed_by_name: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Can Review */
+            can_review: boolean;
+        };
+        /** PersonLoadSchema */
+        PersonLoadSchema: {
+            /** User Id */
+            user_id: number;
+            detail: components["schemas"]["Detail"];
+            /** Normal Capacity */
+            normal_capacity: components["schemas"]["DayCapacity"][];
+            /** Days */
+            days: components["schemas"]["DayLoadSchema"][];
+            /** Weeks */
+            weeks: components["schemas"]["WeekLoadSchema"][];
+            /** Commitment Ids */
+            commitment_ids: number[];
+        };
+        /**
+         * PhaseName
+         * @enum {string}
+         */
+        PhaseName: "preparation" | "main" | "wrap_up";
+        /**
+         * SlotValues
+         * @description Load per slot in % of the slot. Added up over commitments, so it can
+         *     pass 100.
+         */
+        SlotValues: {
+            /** Morning */
+            morning: number;
+            /** Afternoon */
+            afternoon: number;
+            /** Evening */
+            evening: number;
+        };
+        /** WeekLoadSchema */
+        WeekLoadSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Confirmed */
+            confirmed: number | null;
+            /** With Tentative */
+            with_tentative: number | null;
+            /** Busiest Day */
+            busiest_day: string | null;
+            /** Busiest Day Confirmed */
+            busiest_day_confirmed: number | null;
+            /** Busiest Day With Tentative */
+            busiest_day_with_tentative: number | null;
+            /** Out Of Hours */
+            out_of_hours: boolean;
+            /** At Risk */
+            at_risk: boolean;
+        };
+        /** CommitmentSchema */
+        CommitmentSchema: {
+            /** Id */
+            id: number;
+            /** Home Id */
+            home_id: number;
+            /** Home Name */
+            home_name: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            status: components["schemas"]["CommitmentStatus"];
+            /** Tags */
+            tags: string[];
+            /** Parts */
+            parts: components["schemas"]["PartSchema"][];
+            /** Milestones */
+            milestones: components["schemas"]["MilestoneDefinitionSchema"][];
+            /** Created By Name */
+            created_by_name: string | null;
+            /** Updated By Name */
+            updated_by_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Can Change */
+            can_change: boolean;
+        };
+        /**
+         * MilestoneAnchor
+         * @enum {string}
+         */
+        MilestoneAnchor: "date" | "preparation_start" | "occurrence_start" | "occurrence_end" | "wrap_up_end";
+        /** MilestoneDefinitionSchema */
+        MilestoneDefinitionSchema: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            anchor: components["schemas"]["MilestoneAnchor"];
+            /** Offset Days */
+            offset_days: number;
+            /** Date */
+            date: string | null;
+            /** Part Id */
+            part_id: number | null;
+            /** Per Occurrence */
+            per_occurrence: boolean;
+        };
+        /** OccurrenceSchema */
+        OccurrenceSchema: {
+            /** Index */
+            index: number;
+            /**
+             * Nominal Date
+             * Format: date
+             */
+            nominal_date: string;
+            /** Offset Days */
+            offset_days: number;
+            /** Length Override */
+            length_override: number | null;
+            /** Cancelled */
+            cancelled: boolean;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /** PartSchema */
+        PartSchema: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            main: components["schemas"]["Phase"];
+            preparation: components["schemas"]["Phase"] | null;
+            wrap_up: components["schemas"]["Phase"] | null;
+            repeat: components["schemas"]["Repeat"] | null;
+            /** Occurrences */
+            occurrences: components["schemas"]["OccurrenceSchema"][];
+        };
+        /**
+         * Phase
+         * @description One phase of an occurrence: its main days, or the preparation before
+         *     them, or the wrap-up after them.
+         */
+        Phase: {
+            /** Days */
+            days: number;
+            /** Weekdays */
+            weekdays?: number[];
+            load: components["schemas"]["SlotLoad"];
+        };
+        /**
+         * Repeat
+         * @description A part repeats every `every` days or weeks from its start date, until a
+         *     date or for a number of occurrences: exactly one of the two.
+         */
+        Repeat: {
+            /** Every */
+            every: number;
+            unit: components["schemas"]["RepeatUnit"];
+            /** Until */
+            until?: string | null;
+            /** Count */
+            count?: number | null;
+        };
+        /**
+         * RepeatUnit
+         * @enum {string}
+         */
+        RepeatUnit: "day" | "week";
+        /**
+         * SlotLoad
+         * @description How much of a person's capacity a phase uses in each part of a day, in %.
+         */
+        SlotLoad: {
+            /** Morning */
+            morning: number;
+            /** Afternoon */
+            afternoon: number;
+            /** Evening */
+            evening: number;
+        };
+        /** CreateCommitmentRequest */
+        CreateCommitmentRequest: {
+            /** Home Id */
+            home_id: number;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** @default confirmed */
+            status: components["schemas"]["CommitmentStatus"];
+            /** Tags */
+            tags?: string[];
+            /** Parts */
+            parts: components["schemas"]["PartRequest"][];
+            /** Milestones */
+            milestones?: components["schemas"]["MilestoneDefinitionRequest"][];
+        };
+        /**
+         * MilestoneDefinitionRequest
+         * @description Where milestones go. With an id, changes that definition; without,
+         *     adds one. Anchored to a `date`, or to a part, given by its position in
+         *     the request's `parts` (or, without `parts`, the commitment's).
+         */
+        MilestoneDefinitionRequest: {
+            /** Id */
+            id?: number | null;
+            /** Name */
+            name: string;
+            anchor: components["schemas"]["MilestoneAnchor"];
+            /**
+             * Offset Days
+             * @default 0
+             */
+            offset_days: number;
+            /** Date */
+            date?: string | null;
+            /** Part */
+            part?: number | null;
+            /**
+             * Per Occurrence
+             * @default false
+             */
+            per_occurrence: boolean;
+        };
+        /**
+         * PartRequest
+         * @description A part to save. With an id, changes that part of the commitment;
+         *     without, adds one.
+         */
+        PartRequest: {
+            /** Id */
+            id?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            main: components["schemas"]["Phase"];
+            preparation?: components["schemas"]["Phase"] | null;
+            wrap_up?: components["schemas"]["Phase"] | null;
+            repeat?: components["schemas"]["Repeat"] | null;
+        };
+        /** CommitmentEditSchema */
+        CommitmentEditSchema: {
+            /** Applied */
+            applied: boolean;
+            /** Plans */
+            plans: components["schemas"]["PartPlanSchema"][];
+            /** Deleted Parts */
+            deleted_parts: number[];
+            commitment: components["schemas"]["CommitmentSchema"] | null;
+        };
+        /** PartPlanSchema */
+        PartPlanSchema: {
+            /** Part Id */
+            part_id: number | null;
+            /** Name */
+            name: string;
+            /** Split */
+            split: boolean;
+            /** Kept */
+            kept: number;
+            /** Moved */
+            moved: number;
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Questions */
+            questions: components["schemas"]["QuestionSchema"][];
+        };
+        /**
+         * QuestionSchema
+         * @description A varied occurrence the change moves or removes.
+         */
+        QuestionSchema: {
+            /** Part Id */
+            part_id: number;
+            /** Part Name */
+            part_name: string;
+            /** Index */
+            index: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Offset Days */
+            offset_days: number;
+            /** Length Override */
+            length_override: number | null;
+            /** Cancelled */
+            cancelled: boolean;
+            /** Removed */
+            removed: boolean;
+            /** Keep Variation */
+            keep_variation: string | null;
+            /** Keep Date */
+            keep_date: string | null;
+            /** Follow Pattern */
+            follow_pattern: string | null;
+            /** Answered */
+            answered: boolean;
+        };
+        /**
+         * Choice
+         * @enum {string}
+         */
+        Choice: "keep_variation" | "keep_date" | "follow_pattern" | "date" | "remove";
+        /**
+         * DecisionRequest
+         * @description What to do with a varied occurrence a change would move (or, with
+         *     `remove`, confirm removing one that drops off the end).
+         */
+        DecisionRequest: {
+            /** Part Id */
+            part_id: number;
+            /** Index */
+            index: number;
+            choice: components["schemas"]["Choice"];
+            /** Date */
+            date?: string | null;
+        };
+        /**
+         * UpdateCommitmentRequest
+         * @description Only what is given changes. `parts`, if given, is the whole list:
+         *     parts left out are deleted.
+         */
+        UpdateCommitmentRequest: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            status?: components["schemas"]["CommitmentStatus"] | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Parts */
+            parts?: components["schemas"]["PartRequest"][] | null;
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionRequest"][];
+            /** Milestones */
+            milestones?: components["schemas"]["MilestoneDefinitionRequest"][] | null;
+        };
+        /**
+         * OccurrenceChangeRequest
+         * @description Vary one occurrence from its pattern. Give `length_override` as null
+         *     to go back to the part's length.
+         */
+        OccurrenceChangeRequest: {
+            /** Start */
+            start?: string | null;
+            /** Length Override */
+            length_override?: number | null;
+            /** Cancelled */
+            cancelled?: boolean | null;
+        };
+        /** HomeChoiceSchema */
+        HomeChoiceSchema: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Member Ids */
+            member_ids: number[];
+        };
+        /** PreviewPersonSchema */
+        PreviewPersonSchema: {
+            /** User Id */
+            user_id: number;
+            detail: components["schemas"]["Detail"];
+            /** Before */
+            before: components["schemas"]["DayLoadSchema"][];
+            /** After */
+            after: components["schemas"]["DayLoadSchema"][];
+            /** Weeks Before */
+            weeks_before: components["schemas"]["WeekLoadSchema"][];
+            /** Weeks After */
+            weeks_after: components["schemas"]["WeekLoadSchema"][];
+        };
+        /**
+         * PreviewSchema
+         * @description Each member's load without and with the draft, its bars, and what
+         *     saving it would do to the occurrences. Nothing is saved.
+         */
+        PreviewSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** People */
+            people: components["schemas"]["PreviewPersonSchema"][];
+            /** Bars */
+            bars: components["schemas"]["BarSchema"][];
+            /** Plans */
+            plans: components["schemas"]["PartPlanSchema"][];
+        };
+        /**
+         * PreviewRequest
+         * @description A draft: a new commitment in `home_id`, or changes to
+         *     `commitment_id`, with the decisions made so far.
+         */
+        PreviewRequest: {
+            /** Commitment Id */
+            commitment_id?: number | null;
+            /** Home Id */
+            home_id?: number | null;
+            /** @default confirmed */
+            status: components["schemas"]["CommitmentStatus"];
+            /** Parts */
+            parts: components["schemas"]["PartRequest"][];
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionRequest"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+        };
+        /** ReviewRequest */
+        ReviewRequest: {
+            review: components["schemas"]["MilestoneReview"];
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+        };
+        /**
+         * Group
+         * @enum {string}
+         */
+        Group: "week" | "month" | "quarter" | "year";
+        /** TotalRowSchema */
+        TotalRowSchema: {
+            /** Tag */
+            tag: string | null;
+            phase: components["schemas"]["PhaseName"];
+            /** Confirmed */
+            confirmed: number[];
+            /** Tentative */
+            tentative: number[];
+        };
+        /** TotalsSchema */
+        TotalsSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            group: components["schemas"]["Group"];
+            /** Periods */
+            periods: string[];
+            /** Rows */
+            rows: components["schemas"]["TotalRowSchema"][];
+            /** Confirmed */
+            confirmed: number[];
+            /** Tentative */
+            tentative: number[];
+        };
+        /**
+         * Mode
+         * @enum {string}
+         */
+        Mode: "overlap" | "union";
+        /** FreeDaySchema */
+        FreeDaySchema: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            normal: components["schemas"]["SlotValues"];
+            free: components["schemas"]["SlotValues"];
+            maybe: components["schemas"]["SlotValues"];
+            count: components["schemas"]["SlotValues"];
+        };
+        /** FreeSchema */
+        FreeSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            mode: components["schemas"]["Mode"];
+            /** People */
+            people: number[];
+            /** Days */
+            days: components["schemas"]["FreeDaySchema"][];
+            /** Weeks */
+            weeks: components["schemas"]["FreeWeekSchema"][];
+        };
+        /** FreeWeekSchema */
+        FreeWeekSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Free */
+            free: number;
+            /** Maybe */
+            maybe: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -1071,6 +2408,50 @@ export interface operations {
             };
         };
     };
+    domovoy_apps_dmv_user_api_v1_api_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_user_api_v1_api_update_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsSchema"];
+                };
+            };
+        };
+    };
     domovoy_apps_dmv_user_api_v1_api_hashcash_config: {
         parameters: {
             query?: never;
@@ -1154,6 +2535,171 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_update_membership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_list_invites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_create_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInviteSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_revoke_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                invite_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_preview_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_accept_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOnlySchema"];
+                };
             };
         };
     };
@@ -1580,6 +3126,370 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeUpkeep"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_load: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                people?: number[] | null;
+                tag?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_commitments: {
+        parameters: {
+            query?: {
+                home_id?: number | null;
+                person?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_create_commitment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommitmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_commitment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_delete_commitment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_update_commitment: {
+        parameters: {
+            query?: {
+                dry_run?: boolean;
+            };
+            header?: never;
+            path: {
+                commitment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCommitmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentEditSchema"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentEditSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_change_occurrence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: number;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OccurrenceChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_homes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeChoiceSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_milestones: {
+        parameters: {
+            query?: {
+                person?: number | null;
+                due_before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_review_milestone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                milestone_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_totals: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                person?: number | null;
+                group?: "week" | "month" | "quarter" | "year";
+                tag?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotalsSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_tags: {
+        parameters: {
+            query?: {
+                person?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_free: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                people: number[];
+                mode?: "overlap" | "union";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeSchema"];
                 };
             };
         };

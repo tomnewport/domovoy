@@ -26,7 +26,7 @@ session key passed in the `x-session-key` header.
 
 ## Backend layout
 
-The Django project lives in `domovoy/` and is split into three apps plus shared
+The Django project lives in `domovoy/` and is split into four apps plus shared
 `security/` and `utils/` packages.
 
 ### `dmv_user` — identity & login
@@ -44,9 +44,12 @@ The Django project lives in `domovoy/` and is split into three apps plus shared
 
 - **`Home`** — a household. Holds the gamification knobs: `base_score`,
   and `d6_cost` / `d6_min` / `d6_max` (dice economy).
-- **`Membership`** — a user's place in a home, carrying their running `score`.
-  `filter_available_dates()` filters a stream of candidate dates against the
-  member's holidays.
+- **`Membership`** — a user's place in a home, carrying their running `score`,
+  their `home_access` (`view` or `edit`), whether they're given jobs
+  (`job_assignment`), and what they share of their capacity
+  (`capacity_sharing`). `filter_available_dates()` filters a stream of candidate
+  dates against the member's holidays. `access.py` holds the checks every API
+  uses (`membership_in`, `require_edit`).
 - **`Holiday`** — a date range during which a member is unavailable.
 
 ### `regular_job` — chores, scheduling & scoring
@@ -62,6 +65,39 @@ This is the heart of the app.
 - **`stats.py`** — builds per-member daily score histories for the dashboard.
 - **`utils.py`** — `before_midnight()`, which converts a date into "23:59 local
   time, expressed as UTC" (currently hardcoded to `Europe/London`).
+
+### `capacity` — the capacity planner
+
+Stand-alone: nothing here touches jobs or holidays. See
+[CAPACITY.md](CAPACITY.md) for the design.
+
+- **`Commitment`**, **`Part`**, **`Occurrence`**, **`Tag`** (`models.py`). A
+  commitment involves every member of its home. `PartShape` parses a part's
+  phases once and gives each occurrence's preparation, main and wrap-up
+  `Span`s.
+- **`access.py`** — `Viewer`: whose capacity a person can see, in how much
+  detail, and which commitments they can change. Every endpoint goes through
+  it.
+- **`load.py`** — expands commitments into days, adds them up per home, then
+  per person over all their homes (planner on or off), and works out weekly
+  utilisation against the person's normal capacity (`dmv_user/day_slots.py`).
+  A draft (`Source`) can stand in for a stored commitment, for previews.
+- **`plans.py`** — what saving a part would do to its occurrences:
+  `plan_part` matches old occurrences to the new pattern's dates, asks about
+  the ones changed one by one that would move, and splits a series with past
+  occurrences; `apply` writes the plan, moving occurrence rows rather than
+  recreating them.
+- **`free.py`** — shared free time: per slot, each person's normal capacity
+  less their load, combined as the least (overlap) or the sum (union), from
+  `load_for`'s totals only, so no commitment detail goes in.
+- **`totals.py`** — hours by tag and phase per week, month, quarter or year:
+  load times the slot's length (from the person's `slot_times`), with tags
+  merged by name across the person's homes.
+- **`milestones.py`** — `sync_milestones` brings a commitment's milestones in
+  line with its definitions and occurrences after any change, matching rows
+  (by occurrence, or the single one) so reviews are kept. When a part is
+  split, its definitions carry on in the new part and copies stay with the
+  past occurrences' milestones.
 
 ## The rules engine
 
@@ -87,7 +123,8 @@ first one(s) they need.
 `RegularJobDefinition.assign()` decides **who** does the job **next** and **when**.
 It is a weighted lottery with deadline handling:
 
-1. **Roll dice per member.** Each member rolls `clamp(score // d6_cost, d6_min,
+1. **Roll dice per member.** Only members with `job_assignment` take part.
+   Each rolls `clamp(score // d6_cost, d6_min,
    d6_max)` six-sided dice plus a random tiebreak. Lower scores → fewer points
    already → fewer dice → likelier to roll low → likelier to be picked. (When
    re-adjusting an existing assignment, the current assignee can roll a fixed `0`
@@ -115,9 +152,12 @@ dates, a human-readable `remark`) which is also stored on the job as
    person behind was given even more jobs. Migration `regular_job` `0004`
    took past bonuses back out.
 2. Add it to the completer's membership score.
-3. **Re-normalise:** subtract the minimum score across the home from everyone, so
-   the lowest member sits at 0, and add that minimum to the home's `base_score`.
-   This keeps relative standings while preventing scores from growing unbounded.
+3. **Re-normalise:** subtract the minimum score from everyone, so the lowest
+   member sits at 0, and add that minimum to the home's `base_score`. This keeps
+   relative standings while preventing scores from growing unbounded. The
+   minimum is taken over members with `job_assignment` only: someone who is never
+   given jobs may never score, and would hold it at 0. Their own score stops at
+   0.
 4. Record a `RegularJobInstance` and re-assign the next occurrence.
 
 > The normalisation and dice math are the subtlest parts of the codebase; their

@@ -58,3 +58,22 @@
     animation: none;
   }
 }
+
+/* Native date, time, number and select inputs, where Vuetify's are too wide
+   or too slow (grids of them). Matches Vuetify's outlined fields. */
+.plain-input {
+  color: rgb(var(--v-theme-on-surface));
+  background: transparent;
+  border: 1px solid rgba(var(--v-border-color), 0.38);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font: inherit;
+  min-width: 0;
+}
+.plain-input option {
+  color: initial;
+}
+/* The theme is dark: give the pickers matching controls. */
+.v-theme--dark .plain-input {
+  color-scheme: dark;
+}

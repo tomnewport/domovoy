@@ -90,7 +90,10 @@ class Command(BaseCommand):
             result, created = Membership.objects.get_or_create(
                 user=user,
                 home=home,
-                defaults={"score": membership["fields"]["unspent_credits"]},
+                defaults={
+                    "score": membership["fields"]["unspent_credits"],
+                    "home_access": "edit",  # as everyone had before access levels
+                },
             )
             migration_map[("membership", membership["pk"])] = result
 

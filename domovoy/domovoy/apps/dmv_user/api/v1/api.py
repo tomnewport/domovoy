@@ -9,6 +9,8 @@ from domovoy.apps.dmv_user.api.v1.schemas import (
     CreateSessionRequest,
     FactorPassword,
     FactorEmailCode,
+    UpdateUserSettingsRequest,
+    UserSettingsSchema,
 )
 from domovoy.security.hashcash import (
     Hashcash,
@@ -125,6 +127,34 @@ def register(request: HttpRequest, body: UserRegistrationRequest):
         new_user.set_password(body.password)
         new_user.save()
         new_user.send_email_code()
+
+
+def settings_of(user) -> UserSettingsSchema:
+    return UserSettingsSchema(
+        timezone=user.timezone,
+        slot_times=user.slot_times,
+        normal_capacity=user.normal_capacity,
+    )
+
+
+@users_v1_router.get("settings", auth=[SessionHeader()], response={200: UserSettingsSchema})
+def get_settings(request: HttpRequest):
+    """Your capacity settings."""
+    return settings_of(request.user)
+
+
+@users_v1_router.patch("settings", auth=[SessionHeader()], response={200: UserSettingsSchema})
+def update_settings(request: HttpRequest, body: UpdateUserSettingsRequest):
+    """Change any of your capacity settings."""
+    user = request.user
+    if body.timezone is not None:
+        user.timezone = body.timezone
+    if body.slot_times is not None:
+        user.slot_times = body.slot_times.model_dump(mode="json")
+    if body.normal_capacity is not None:
+        user.normal_capacity = [day.model_dump(mode="json") for day in body.normal_capacity]
+    user.save(update_fields=["timezone", "slot_times", "normal_capacity"])
+    return settings_of(user)
 
 
 @users_v1_router.get("hashcash", auth=None, response={200: HashcashConfig})

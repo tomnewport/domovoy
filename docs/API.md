@@ -84,6 +84,15 @@ Body — `UserRegistrationRequest`: `name_short`, `name_full`, `email`,
 > The "email already in use" branch currently returns a malformed response
 > instead of a 400 — see issue #13.
 
+### `GET /settings` — your capacity settings
+Session key. `200` → `UserSettingsSchema`: `timezone` (IANA name), `slot_times`
+(`{morning, afternoon, evening}`, each `{start, end}`), `normal_capacity` (seven
+days, Monday first, each `{morning, afternoon, evening}` in %).
+
+### `PATCH /settings` — change them
+Session key. Body — any of the three. `422` for an unknown timezone, slots that
+are out of order or overlap, or a week that isn't seven days of 0–100%.
+
 ### `GET /hashcash` — proof-of-work config
 **Auth:** none. `200` → `HashcashConfig` (`version`, `nonces`, `difficulty`,
 `time`). The client uses this to solve the `X-Hashcash` header.
@@ -93,20 +102,62 @@ Body — `UserRegistrationRequest`: `name_short`, `name_full`, `email`,
 ## Homes — `/api/homes/v1/`
 
 All endpoints require a **session key**. Users only ever see homes they are a
-member of.
+member of. Changing a home, its jobs or its members' access needs **edit
+access** (`home_access: "edit"`); members with view access get `403`.
 
 ### `GET /homes` — list my homes
-`200` → `list[HomeSchema]` (each with `id`, `name`, `description`, and
-`memberships` → `[{ score, user }]`).
+`200` → `list[HomeSchema]` (each with `id`, `name`, `description`,
+`capacity_enabled`, and `memberships` → `[{ score, home_access, job_assignment, capacity_sharing, user }]`).
 
 ### `POST /homes` — create a home
 Body — `CreateHomeRequest` (`name` 3–100 chars, `description` ≤ 1000). The
 creator becomes the first member. Limited to **5 memberships per user** (403
-beyond). `409` if the name is taken.
+beyond). `409` if you already have a home with that name (ignoring case).
+Other users' home names are never checked, so they can't be discovered.
 
 ### `PATCH /homes/{home_id}` — update a home
-Body — `UpdateHomeRequest` (optional `name`, `description`). `403` if not a
-member.
+Body — `UpdateHomeRequest` (optional `name`, `description`,
+`capacity_enabled`, which switches the capacity planner on for the home's
+members). `403` if not a member or without edit access; `409` if you have another home with the new name.
+
+### `PATCH /homes/{home_id}/members/{user_id}` — change a member's settings
+Body — `UpdateMembershipRequest`, all optional: `home_access` (`view`/`edit`),
+`job_assignment` (bool), `capacity_sharing` (`load`/`read`/`write`).
+- `home_access` and `job_assignment` need edit access. A home always keeps one
+  member with edit access (`400` otherwise).
+- `capacity_sharing` can only be changed by the member themselves (`403` for
+  anyone else).
+- Turning `job_assignment` off assigns the member's current jobs in the home to
+  someone else.
+
+`200` → `MembershipSchema`. `404` if either of you isn't a member.
+
+### `DELETE /homes/{home_id}/members/{user_id}` — leave, or remove a member
+Your own user id leaves the home; anyone else's needs edit access. `400` if it
+would leave the home empty, or without a member with edit access. Their current
+jobs in the home are given to someone else, and their holidays in it deleted.
+
+### `POST /homes/{home_id}/invites` — make an invite link
+Needs edit access. Body — `CreateInviteRequest`: the new membership's
+`home_access` (default `view`), `job_assignment` (default true), the most
+`capacity_sharing` to ask for (default `load`), and `days_valid` (1–30,
+default 7). `200` → `CreatedInviteSchema`, including the `token` for the link
+`/join/{token}`. Only a SHA-256 of the token is stored, so it's never shown
+again.
+
+### `GET /homes/{home_id}/invites` — invites not used yet
+Needs edit access. Unused, unexpired, not withdrawn; newest first.
+
+### `DELETE /homes/{home_id}/invites/{invite_id}` — withdraw an invite
+
+### `GET /invites/{token}` — what an invite offers
+For the logged-in user: `InvitePreviewSchema` (home, who invited them, the
+settings, `already_member`). `404` once it has expired, been used or been
+withdrawn.
+
+### `POST /invites/{token}/accept` — join with an invite
+Body — `{ capacity_sharing }`: no more than the invite asks (`400`). Works once.
+`409` if already a member; `403` beyond 5 homes. `200` → the home.
 
 ### `GET /holidays` — list my holidays
 Those that haven't ended yet (a holiday runs to the end of its last day),
@@ -130,6 +181,8 @@ Only the owning user's holidays. `404` otherwise. `200` → empty.
 ## Regular jobs — `/api/regular_jobs/v1/`
 
 All endpoints require a **session key** and are scoped to the caller's homes.
+Creating, editing, deactivating and reactivating jobs need edit access in the
+job's home. With view access a member can do any job, and snooze their own.
 
 ### `GET /definitions` — list job definitions
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,
@@ -263,9 +316,169 @@ the schedule (they still count as points in `GET /statistics`).
 
 ---
 
+## Capacity — `/api/capacity/v1/`
+
+The capacity planner ([CAPACITY.md](CAPACITY.md)). All endpoints require a
+**session key**. What you see of other people follows their sharing level;
+`capacity/access.py` (`Viewer`) holds the rules.
+
+You can see your own capacity, and that of the members of your homes that have
+the planner on (`capacity_enabled`). Someone's sharing level towards you is the
+highest `capacity_sharing` of their memberships of the homes you share. With
+`load` you see their load, not their commitments; with `read` or `write`, all
+their commitments in all their homes. Commitments in your own homes are always
+shown in full.
+
+### `GET /people` — whose capacity you can see
+`200` → `list[PersonSchema]`: `user`, `me`, `detail` (`full` or `load`),
+`sharing` (theirs towards you; `null` for yourself) and `home_ids` (the homes
+you share).
+
+### `GET /load` — load per day and slot
+Query params `start`, `end` (dates; widened to whole weeks, at most 3 years),
+`people` (repeatable user ids; default yourself) and `tag` (only work with
+that tag, whatever the case; `403` for anyone who shares their load only).
+`404` for anyone you can't see. `200` → `LoadSchema`:
+- `people[]`: `user_id`, `detail`, `normal_capacity` (Monday first),
+  `days` (only days with load: `confirmed` and `tentative` % per slot,
+  added up over every commitment in every home the person belongs to, whether
+  or not the planner is on there, so over 100 is possible), `weeks` and
+  `commitment_ids` (theirs in the range that you can see).
+- `weeks[]`: `start` (Monday); `confirmed` and `with_tentative`, the week's
+  load as % of its normal capacity (`null` if it has none); `busiest_day` and
+  its two figures; `out_of_hours` (load in a slot with no normal capacity) and
+  `at_risk` (within capacity on confirmed work, over it with tentative work).
+- `commitments[]`: `id`, `home_id`, `home_name`, `name`, `status`, `tags`, for
+  the commitments in the range you may see in full.
+- `bars[]`: each phase (`preparation`, `main`, `wrap_up`) of each occurrence
+  of those commitments in the range: `commitment_id`, `part_id`,
+  `occurrence_index`, `first`, `last`.
+- `milestones[]`: those due in the range, of the commitments you can see in
+  full that involve the people (as in `GET /milestones`).
+
+### `GET /commitments` — commitments you can see in full
+Optional query params `home_id`, `person`. `200` → `list[CommitmentSchema]`:
+`id`, `home_id`, `home_name`, `name`, `description`, `status` (`confirmed` or
+`tentative`), `tags`, `parts`, `created_by_name`, `updated_by_name`,
+`created_at`, `updated_at`, `can_change` and `milestones` (definitions: `id`,
+`name`, `anchor`, `offset_days`, `date`, `part_id`, `per_occurrence`). Each
+part has `id`, `name`,
+`start_date`, `main`, `preparation`, `wrap_up` (each a `Phase`: `days`,
+`weekdays` (0 = Monday), `load` per slot) and `repeat` (`{every, unit: day |
+week, until | count}`, or `null` for once), and its `occurrences` (`index`,
+`nominal_date`, `offset_days`, `length_override`, `cancelled`, `start`).
+
+### `GET /commitments/{id}` — one commitment
+`404` if you can't see it in full.
+
+### `POST /commitments` — add a commitment
+Body — `CreateCommitmentRequest`: `home_id`, `name`, `description`, `status`,
+`tags` (names; matched per home, ignoring case), `parts` (1–50, without
+`id`) and `milestones` (definitions: `name`, `anchor` (`date`,
+`preparation_start`, `occurrence_start`, `occurrence_end` or `wrap_up_end`),
+`offset_days`, `date` for the `date` anchor, otherwise `part` (its position in
+`parts`), and `per_occurrence`). Allowed in homes you can edit, and in the single-person homes of anyone
+sharing `write` with you; `403` otherwise (`404` for homes you can't see).
+`400` if the planner is off in that home. A pattern must end, within 2 years
+and 500 occurrences (`422` otherwise).
+
+### `PATCH /commitments/{id}` — change a commitment
+Body — `UpdateCommitmentRequest`: any of `name`, `description`, `status`,
+`tags`, `parts`, `decisions`, `milestones`. `parts` and `milestones` are each
+the whole list: give an `id` to change one, leave it out to add one; those not
+listed are deleted (without `parts`, a milestone's `part` is a position in the
+commitment's parts). Milestones follow their occurrences, reviews included.
+Allowed where you could add one; `403` if you can only see it.
+
+A changed part is planned first (`capacity/plans.py`; [CAPACITY.md](CAPACITY.md),
+"Editing patterns"). Occurrences you never changed one by one follow the new
+pattern. Those you did, if the new pattern moves or removes them, are
+questions: answer each with a `decisions` entry (`part_id`, `index`, `choice`:
+`keep_variation`, `keep_date`, `follow_pattern`, `date` (with `date`), or
+`remove` for one that drops off the end). If a repeating part has occurrences
+before today (in your timezone) and its pattern changes, the past ones stay in
+it and the change goes to a new part from the first future occurrence.
+
+Query param `dry_run` (default `false`) only plans. `200` →
+`CommitmentEditSchema`: `applied`, `plans[]` (per part: `part_id`, `name`,
+`split`, `kept`, `moved`, `added`, `removed` and `questions[]`, each with
+`part_id`, `part_name`, `index`, `start`, the variation, `removed`, where each
+choice would put it and `answered`), `deleted_parts` and `commitment` (`null`
+unless applied). `409` with the same body when a question has no decision;
+nothing is saved.
+
+### `PATCH /parts/{part_id}/occurrences/{index}` — change one occurrence
+Body — `OccurrenceChangeRequest`: any of `start` (moves it; kept as days from
+where the pattern puts it), `length_override` (`null` clears it) and
+`cancelled`. The pattern is unchanged. `404` if you can't see it in full,
+`403` if you can't change it. `200` → `CommitmentSchema`.
+
+### `DELETE /commitments/{id}` — delete a commitment
+As for `PATCH`.
+
+### `GET /milestones` — milestones to review
+Query params `person` (default yourself; `404` if you can't see them) and
+`due_before` (default two weeks from today, in your timezone). `200` →
+`list[MilestoneSchema]`, soonest first: overdue milestones not yet reviewed,
+then all those due from today to `due_before`, of the commitments you can see
+in full that involve the person. Each has `id`, `commitment_id`,
+`commitment_name`, `home_name`, `part_id`, `part_name`, `occurrence_index`,
+`name`, `due_date`, `review`, `review_notes`, `reviewed_by_name`,
+`reviewed_at` and `can_review`.
+
+### `POST /milestones/{id}/review` — review a milestone
+Body — `ReviewRequest`: `review` (`on_track`, `needs_change`, or `pending` to
+take a review back) and `notes`. Anyone who can change the commitment can
+review it: `403` otherwise, `404` if you can't see it. `200` → `MilestoneSchema`.
+
+### `GET /totals` — hours by tag and phase
+Query params `start`, `end` (widened to whole periods, at most 3 years),
+`person` (default yourself), `group` (`week`, `month` (default), `quarter` or
+`year`) and `tag`. `403` for someone who shares their load only. `200` →
+`TotalsSchema`: `start`, `end`, `group`, `periods` (the first day of each),
+`rows[]` (`tag`, `null` for untagged work; `phase`; `confirmed` and
+`tentative` hours per period) and `confirmed` and `tentative` for all work.
+
+Hours are each slot's load times its length, from the person's slot times,
+over all their homes. Tags with the same name are one tag across homes. A
+commitment with several tags counts under each, so the rows can add up to
+more than all work, which counts it once.
+
+### `GET /tags` — tag names
+Query param `person` (default yourself). The tags in their homes, one
+spelling each, by name. `403` for someone who shares their load only.
+
+### `GET /free` — shared free time
+Query params `start`, `end` (widened to whole weeks, at most 3 years),
+`people` (repeatable, required; `404` for anyone you can't see) and `mode`:
+`overlap` (default; when all of them are free) or `union` (their free time
+added up). A person's free capacity in a slot is their normal capacity less
+their load, never below 0. `200` → `FreeSchema`: `start`, `end`, `mode`,
+`people` and, for every day, `days[]` with per slot, in % of a slot:
+`normal` (overlap: the least; union: the sum), `free` (tentative work counted
+as busy), `maybe` (more if it doesn't happen) and `count` (how many have some
+free); `weeks[]` with `free` and `maybe` in slots. Built from load per slot
+only, so it works at every sharing level and names no commitments.
+
+### `GET /homes` — homes you can add commitments to
+`200` → `list[HomeChoiceSchema]`: `id`, `name`, `member_ids`, for the homes
+with the planner on where you could add one.
+
+### `POST /preview` — what a change would do, without saving it
+Body — `PreviewRequest`: either `commitment_id` (a change to it) or `home_id`
+(a new one), with `status`, `parts`, `decisions` (as for `PATCH`), `start`
+and `end` (as for `GET /load`). `403` where you couldn't save it. `200` →
+`PreviewSchema`: `plans` (as for `PATCH`), `bars` (the draft's; ids `0` for
+what isn't saved yet) and `people[]`, one per member of its home whose
+capacity you can see: `user_id`, `detail`, `before` and `after` (days, as in
+`GET /load`), `weeks_before` and `weeks_after`.
+
+---
+
 ## Admin
 
 The Django admin is mounted at **`/krimba/`** (not `/admin/`). All models
 (`DmvUser`, `Home`, `Membership`, `Holiday`, `RegularJobDefinition`,
-`RegularJobInstance`) are registered. It requires a staff/superuser account
+`RegularJobInstance`, and the capacity planner's `Commitment`, `Part` and
+`Tag`) are registered. It requires a staff/superuser account
 (`manage.py createsuperuser`).

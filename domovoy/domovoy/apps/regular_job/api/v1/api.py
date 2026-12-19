@@ -19,6 +19,7 @@ from domovoy.apps.regular_job.api.v1.schemas import (
     JobCompletionSchema,
     OneOffJobRequest,
 )
+from domovoy.apps.dmv_home.access import membership_in, require_edit
 from domovoy.apps.dmv_home.models import Home
 from domovoy.apps.regular_job.models import JobKind, RegularJobDefinition, RegularJobInstance
 
@@ -74,6 +75,7 @@ def edit_regular_job_definition(
         job = RegularJobDefinition.objects.get(home__in=user_homes, id=definition_id)
     except RegularJobDefinition.DoesNotExist:
         raise HttpError(404, "Not found")
+    require_edit(request.user, job.home_id)
     if job.is_one_off:
         raise HttpError(400, "Edit a one-off job with PATCH /one_off_jobs/{id}")
     for k, v in changes.model_dump(exclude_none=True).items():
@@ -88,10 +90,7 @@ def edit_regular_job_definition(
 def create_regular_job_definition(
     request: HttpRequest, home_id: int, data: CreateRegularJobDefinitionRequest
 ):
-    try:
-        home = request.user.home_set.get(id=home_id)
-    except Home.DoesNotExist:
-        raise HttpError(404, "Home not found")
+    home = require_edit(request.user, home_id).home
     if home.regular_jobs.count() >= 500:
         raise HttpError(403, "Job definition limit exceeded")
 
@@ -138,10 +137,7 @@ def create_one_off_job(request: HttpRequest, home_id: int, data: OneOffJobReques
     """Set up a job to be done once, by anyone in the home: points (default
     60), priority (default medium), optional start date and deadline, and
     optionally another one-off job that has to be done first."""
-    try:
-        home = request.user.home_set.get(id=home_id)
-    except Home.DoesNotExist:
-        raise HttpError(404, "Home not found")
+    home = require_edit(request.user, home_id).home
     if home.regular_jobs.count() >= 500:
         raise HttpError(403, "Job definition limit exceeded")
     job = RegularJobDefinition(home=home)
@@ -160,6 +156,7 @@ def edit_one_off_job(request: HttpRequest, job_id: int, data: OneOffJobRequest):
     """Change a one-off job that hasn't been done yet (every field, as when
     it was set up)."""
     job = locked_definition(request, job_id)
+    require_edit(request.user, job.home_id)
     if not job.is_one_off:
         raise HttpError(400, "Not a one-off job")
     if job.is_finished:
@@ -269,8 +266,15 @@ def snooze(
     """Move the current occurrence to `new_date`. With `assigned_at` (the
     job's `next_assigned_date` as you saw it), refused with 409 if that
     occurrence has since been dealt with, so a stale snooze can't move the
-    next one instead."""
+    next one instead.
+
+    With view access, only a job assigned to you."""
     definition = locked_definition(request, definition_id)
+    if (
+        definition.next_assigned_to_id != request.user.id
+        and not membership_in(request.user, definition.home_id).can_edit
+    ):
+        raise HttpError(403, "You can only snooze your own jobs")
     if definition.is_one_off:
         raise HttpError(400, "One-off jobs can't be snoozed; change the deadline instead")
     if not definition.active:
@@ -294,8 +298,9 @@ def snooze(
 def deactivate(request: HttpRequest, definition_id: int):
     """Take a job out of use without deleting it: it's no longer listed (see
     `include_inactive`) or assigned, and leaves the upkeep ideal. Its
-    completions, and the points they earned, stay."""
+    completions, and the points they earned, stay. Needs edit access."""
     definition = locked_definition(request, definition_id)
+    require_edit(request.user, definition.home_id)
     definition.deactivate()
     return definition
 
@@ -305,8 +310,10 @@ def deactivate(request: HttpRequest, definition_id: int):
 )
 @transaction.atomic
 def reactivate(request: HttpRequest, definition_id: int):
-    """Put a deactivated job back in use; a regular job is assigned afresh."""
+    """Put a deactivated job back in use; a regular job is assigned afresh.
+    Needs edit access."""
     definition = locked_definition(request, definition_id)
+    require_edit(request.user, definition.home_id)
     definition.reactivate()
     return definition
 

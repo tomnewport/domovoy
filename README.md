@@ -102,7 +102,8 @@ Comprehensive reference docs for the current state of the app live in
 │   │   └── apps/
 │   │       ├── dmv_user/     # custom user, email magic-link login
 │   │       ├── dmv_home/     # Home, Membership, Holiday
-│   │       └── regular_job/  # jobs, rules engine, assignment, stats
+│   │       ├── regular_job/  # jobs, rules engine, assignment, stats
+│   │       └── capacity/     # capacity planner: commitments and load
 │   └── manage.py
 ├── domovoy_app/             # Vue 3 + Vuetify frontend (npm)
 │   └── src/services/domovoy # API client generated from the OpenAPI schema

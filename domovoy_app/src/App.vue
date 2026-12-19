@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
+import { useDisplay } from 'vuetify'
 
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css' // vue-sonner 2 no longer injects its CSS
 import BottomMenu from '@/components/layout/BottomMenu.vue'
+import SideRail from '@/components/layout/SideRail.vue'
 import NetworkActivityBar from '@/components/layout/NetworkActivityBar.vue'
 import CongratulateCard from '@/components/regular-jobs/CongratulateCard.vue'
 
@@ -19,7 +21,9 @@ const homesStore = useHomesStore()
 const regularJobStore = useRegularJobStore()
 const route = useRoute()
 
-const showBottomMenu = computed(() => sessionStore.loggedIn && route.meta.bottomNav !== false)
+// Navigation: a bottom bar on phones, a rail down the left from tablet width.
+const { mdAndUp } = useDisplay()
+const showNav = computed(() => sessionStore.loggedIn && route.meta.nav !== false)
 
 const intervals: number[] = []
 
@@ -64,12 +68,13 @@ onBeforeUnmount(() => {
   <Toaster position="top-center" closeButton richColors />
   <v-app>
     <NetworkActivityBar />
+    <SideRail v-if="showNav && mdAndUp" />
     <v-main>
       <RouterView />
     </v-main>
     <!-- "Well done!" after a job is marked done. -->
     <CongratulateCard v-if="sessionStore.loggedIn" />
-    <v-footer v-if="showBottomMenu" app class="pa-0">
+    <v-footer v-if="showNav && !mdAndUp" app class="pa-0">
       <BottomMenu />
     </v-footer>
   </v-app>

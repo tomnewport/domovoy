@@ -1,34 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-const value = ref<number>(-1)
+import { useDestinations } from './useDestinations'
+
+// Navigation on phones; SideRail takes over on wider screens.
 const route = useRoute()
-watch(route, () => {
-  value.value = (route.meta.bottomNav || 0) as number
-})
+const destinations = useDestinations()
+const active = computed(() => route.meta.nav || undefined)
 </script>
 <template>
   <v-layout class="overflow-visible" style="height: 56px">
     <v-bottom-navigation
       bg-color="secondary"
-      :active="route.meta.bottomNav !== false"
+      :active="route.meta.nav !== false"
       grow
-      v-model="value"
+      :model-value="active"
       mode="shift"
     >
-      <v-btn to="/tasks">
-        <v-icon>mdi-list-box</v-icon>
-        <span>Tasks</span>
-      </v-btn>
-
-      <v-btn to="/homes">
-        <v-icon>mdi-home-group</v-icon>
-        <span>Homes</span>
-      </v-btn>
-
-      <v-btn to="/profile">
-        <v-icon>mdi-account-circle</v-icon>
-        <span>Profile</span>
+      <v-btn v-for="d in destinations" :key="d.key" :value="d.key" :to="d.to">
+        <v-icon>{{ d.icon }}</v-icon>
+        <span>{{ d.title }}</span>
       </v-btn>
     </v-bottom-navigation>
   </v-layout>

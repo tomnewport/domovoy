@@ -9,6 +9,7 @@ import HomeContributions from '@/components/profile/HomeContributions.vue'
 import TopJobs from '@/components/profile/TopJobs.vue'
 import ActivityFeed from '@/components/activity/ActivityFeed.vue'
 import HolidayPlanner from '@/components/profile/HolidayPlanner.vue'
+import CapacitySettings from '@/components/profile/CapacitySettings.vue'
 import { useSessionStore } from '@/stores/session'
 import { useHomesStore } from '@/stores/homes'
 import {
@@ -24,8 +25,8 @@ const router = useRouter()
 const sessionStore = useSessionStore()
 const homesStore = useHomesStore()
 
-type Tab = 'progress' | 'activity' | 'holidays'
-const TABS: Tab[] = ['progress', 'activity', 'holidays']
+type Tab = 'progress' | 'activity' | 'holidays' | 'settings'
+const TABS: Tab[] = ['progress', 'activity', 'holidays', 'settings']
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'progress')
 watch(tab, (value) => router.replace({ query: { ...route.query, tab: value } }))
 
@@ -100,6 +101,7 @@ const contributions = computed(() =>
           <v-tab value="progress">Progress</v-tab>
           <v-tab value="activity">Activity</v-tab>
           <v-tab value="holidays">Holidays</v-tab>
+          <v-tab value="settings">Settings</v-tab>
         </v-tabs>
       </template>
     </v-toolbar>
@@ -160,6 +162,10 @@ const contributions = computed(() =>
 
         <v-window-item value="holidays">
           <HolidayPlanner />
+        </v-window-item>
+
+        <v-window-item value="settings">
+          <CapacitySettings />
         </v-window-item>
       </v-window>
     </v-container>

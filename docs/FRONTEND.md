@@ -43,7 +43,9 @@ The API layer lives in `src/services/domovoy/`:
 | --- | --- |
 | `session.ts` | Current session/user; `setSessionId`, `reloadSession`, `clearSession`. Persists the key to `localStorage`. |
 | `homes.ts` | The user's homes and memberships. |
+| `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
+| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), the `homes` you can add commitments to, the milestones to review (`reviews`, `review`), tag names (`fetchTags`), and several people's shared `free` time (`fetchFree`). The load can be narrowed to one tag. |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
 
@@ -61,7 +63,9 @@ overdue jobs) and `tiles.ts` (comparisons with the period before, for
 
 ## Routing (`src/router/index.ts`)
 
-History-mode routes. Most carry a `meta.bottomNav` index for the bottom menu.
+History-mode routes. Each carries `meta.nav`: the navigation entry it belongs
+to (`tasks`, `homes`, `profile`), or `false` for pages shown without
+navigation. `src/router/meta.d.ts` types it.
 
 | Path | View | Purpose |
 | --- | --- | --- |
@@ -71,7 +75,9 @@ History-mode routes. Most carry a `meta.bottomNav` index for the bottom menu.
 | `/homes/:homeId` | `HomeDetailView` | A home's stats, activity and settings (tabs; `?tab=activity` / `?tab=settings`) |
 | `/homes/:homeId/jobs` | `HomeJobsView` | Jobs in a home |
 | `/homes/:homeId/jobs/:jobId` | `HomeJobsView` | A single job |
-| `/profile` | `ProfileView` | Your own progress, activity and holidays (tabs; `?tab=activity` / `?tab=holidays`) |
+| `/capacity` | `CapacityView` | The capacity planner: whose capacity, as a calendar or a list of weeks. In the navigation once one of your homes has the planner on |
+| `/profile` | `ProfileView` | Your own progress, activity, holidays and settings (tabs; `?tab=activity` / `?tab=holidays` / `?tab=settings`) |
+| `/join/:token` | `JoinHomeView` | Join a home with an invite link. Opened logged out, the invite is remembered (`utils/pendingInvite.ts`) and an email-link login returns to it |
 | `/register` | `RegisterView` | Sign up |
 | `/auth_link/:emailB64/:emailCode` | `AuthLinkLogin` | Magic-link landing page |
 | `/auth_link/error` | `AuthLinkError` | Magic-link failure page |
@@ -86,7 +92,9 @@ Grouped by domain:
   `HomeSummaryCard` per home; a home's page has `HomeOverview` (`HomeUpkeep`:
   points done against the home's ideal, per period and per week; job, on-time
   and overdue tiles; `HomeStandings`: who did what, with the points race) and
-  `HomeSettings` (name, description, members, link to the jobs). Also
+  `HomeSettings` (name, description, members and their access, invites via
+  `HomeInvites`, the capacity planner switch, what you share, leaving; link
+  to the jobs). Also
   `UpkeepMeter` (the upkeep bar, split into each person's points in their
   member colour, with a legend; `upkeepSegments` in `utils/upkeep.ts`),
   `CreateHome`, and `HomeJobList` (the home's regular jobs, then deactivated
@@ -113,7 +121,34 @@ Grouped by domain:
 - **`profile/`** — your own contribution: `ProgressTiles`, `HomeContributions`
   (your share of each home's points), `TopJobs`, and the holiday planner
   (`HolidayPlanner`, `HolidayCalendar`, `HolidayForm`, with the data logic in
-  `holidays.ts`).
+  `holidays.ts`). `CapacitySettings` sets your timezone, when your morning,
+  afternoon and evening are, and your normal week.
+- **`capacity/`** — the capacity planner. `CapacityCalendar` shows week rows
+  (Monday first), each day split into its three slots coloured by
+  utilisation, tentative load hatched; zoomed in, commitments are bars in
+  lanes, lighter for preparation and wrap-up. It asks for more weeks as it
+  nears either end and keeps the view where it was (`onBeforeUpdate` /
+  `onUpdated`), and opens with today about 10% down. A day's card shows its
+  slots and commitments on hover, focus or tap. `CapacityWeeks` lists the
+  weekly figures (the default on phones). `utilisation.ts` holds the
+  thresholds, the status colours and the words for each level.
+  `CommitmentEditor` (beside the calendar; full screen on phones) edits a
+  commitment as a draft (`draft.ts`), previews it as you type and passes the
+  result up, which the calendar shows as a `ghost`: dashed bars, and days the
+  change pushes over capacity outlined. A save the API answers with questions
+  opens `VariationPrompt`. `OccurrenceDialog` moves, shortens or cancels one
+  occurrence. `SlotLoadInput` sets a phase's load per slot. The editor also
+  sets the commitment's milestones ("7 days before it starts").
+  `MilestoneReviews` lists milestones to review (overdue, then the next two
+  weeks) beside the calendar, or above the weeks on phones; *needs change*
+  takes a note and can open the editor at the part. Milestones are flagged on
+  the calendar's days, with their status in the day card. `CapacityTotals`
+  is the third view: hours by tag and phase per week, month, quarter or year
+  over the weeks loaded. A tag picker narrows the calendar, weeks and totals
+  to one type of work (for people who share more than their load). The
+  overlap and union modes show several people's shared free time on the
+  calendar (`free`): a one-hue blue ramp, lighter for more free, kept apart
+  from the status colours.
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id
@@ -122,7 +157,10 @@ Grouped by domain:
   `UserDisplay` (`DUserDisplay`), `DateDisplay` (`DDateDisplay`),
   `HomeDisplay` (`DHomeDisplay`), `EditableItem` (`DEditableItem`); and
   `StatTiles`, the grid of headline numbers on Profile and a home's overview.
-- **`layout/`** — `BottomMenu` (the mobile bottom navigation).
+- **`layout/`** — the navigation. `destinations.ts` lists the entries and
+  `useDestinations` returns those to show; `BottomMenu` shows them as a bar
+  at the bottom on phones, `SideRail` as a rail down the left from tablet
+  width (Vuetify's `md` breakpoint). `App.vue` picks between them.
 
 ## Theming & app shell
 
