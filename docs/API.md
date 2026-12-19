@@ -102,11 +102,12 @@ member of.
 ### `POST /homes` — create a home
 Body — `CreateHomeRequest` (`name` 3–100 chars, `description` ≤ 1000). The
 creator becomes the first member. Limited to **5 memberships per user** (403
-beyond). `409` if the name is taken.
+beyond). `409` if you already have a home with that name (ignoring case).
+Other users' home names are never checked, so they can't be discovered.
 
 ### `PATCH /homes/{home_id}` — update a home
 Body — `UpdateHomeRequest` (optional `name`, `description`). `403` if not a
-member.
+member; `409` if you have another home with the new name.
 
 ### `GET /holidays` — list my holidays
 Those that haven't ended yet (a holiday runs to the end of its last day),

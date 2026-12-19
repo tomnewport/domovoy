@@ -1,4 +1,4 @@
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Manager
 from django.http import HttpRequest
 from django.utils import timezone
@@ -28,24 +28,32 @@ def get_user_memberships(request: HttpRequest) -> Membership.objects.none():
     return user.memberships.prefetch_related("home", "user")
 
 
+def check_name_is_free(request: HttpRequest, name: str, exclude_home_id=None):
+    """Names are unique among one person's own homes only: another user's
+    homes are never looked at, so this can't reveal their names."""
+    clash = Home.objects.filter(memberships__user=request.user, name__iexact=name)
+    if exclude_home_id is not None:
+        clash = clash.exclude(id=exclude_home_id)
+    if clash.exists():
+        raise HttpError(409, "You already have a home with that name")
+
+
 @homes_v1_router.post("homes")
 def create_home(request: HttpRequest, data: CreateHomeRequest):
     memberships = get_user_memberships(request)
     if len(memberships) >= 5:
         raise HttpError(403, "Maximum number of memberships reached")
+    check_name_is_free(request, data.name)
 
-    try:
-        # The home and its first membership are created together or not at all.
-        with transaction.atomic():
-            new_home = Home(name=data.name, description=data.description)
-            new_home.save()
-            new_membership = Membership(
-                user=request.user,
-                home=new_home,
-            )
-            new_membership.save()
-    except IntegrityError:
-        raise HttpError(409, "Home with that name already exists")
+    # The home and its first membership are created together or not at all.
+    with transaction.atomic():
+        new_home = Home(name=data.name, description=data.description)
+        new_home.save()
+        new_membership = Membership(
+            user=request.user,
+            home=new_home,
+        )
+        new_membership.save()
 
 
 @homes_v1_router.get("homes", response={200: list[HomeSchema]})
@@ -63,6 +71,7 @@ def update_home(request: HttpRequest, home_id: str, body: UpdateHomeRequest):
     except Home.DoesNotExist:
         raise HttpError(403, "Forbidden")
     if body.name:
+        check_name_is_free(request, body.name, exclude_home_id=home.id)
         home.name = body.name
     if body.description:
         home.description = body.description

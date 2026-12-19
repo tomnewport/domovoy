@@ -49,7 +49,7 @@ A household. Also holds the gamification configuration.
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `name` | char(128), **unique** | | |
+| `name` | char(128) | | Not unique: the API keeps it unique among one person's own homes |
 | `description` | text, nullable | | |
 | `members` | M2M → DmvUser (through `Membership`) | | |
 | `base_score` | uint | 0 | Absorbs the offset from score re-normalisation |

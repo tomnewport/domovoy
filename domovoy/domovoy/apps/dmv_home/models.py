@@ -6,7 +6,9 @@ User = get_user_model()
 
 
 class Home(models.Model):
-    name = models.CharField(max_length=128, unique=True)
+    # Not unique: two households can both have a "Home". The API keeps names
+    # unique among one person's own homes, where they appear side by side.
+    name = models.CharField(max_length=128)
     description = models.TextField(blank=True, null=True)
     members = models.ManyToManyField(to=User, through="Membership")
 

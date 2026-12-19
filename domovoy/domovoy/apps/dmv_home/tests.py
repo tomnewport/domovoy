@@ -41,6 +41,16 @@ class HomeApiPermissionTests(TestCase):
         names = [h["name"] for h in self.api.get("/api/homes/v1/homes").json()]
         self.assertEqual(names, ["Alice's home"])
 
+    def test_rename_checks_only_your_own_homes(self):
+        other = Home.objects.create(name="Flat")
+        Membership.objects.create(user=self.alice, home=other)
+        rename = lambda name: self.api.patch_json(  # noqa: E731
+            f"/api/homes/v1/homes/{self.home_a.id}", {"name": name}
+        )
+        self.assertEqual(rename("Bob's home").status_code, 200)
+        self.assertEqual(rename("flat").status_code, 409)
+        self.assertEqual(rename("Bob's home").status_code, 200)  # its own name
+
     def test_edit_own_home_but_not_anothers(self):
         own = self.api.patch_json(f"/api/homes/v1/homes/{self.home_a.id}", {"name": "Renamed"})
         other = self.api.patch_json(f"/api/homes/v1/homes/{self.home_b.id}", {"name": "Mine now"})
@@ -81,8 +91,11 @@ class HomeApiPermissionTests(TestCase):
         create = lambda name: self.api.post_json(  # noqa: E731
             "/api/homes/v1/homes", {"name": name, "description": ""}
         )
-        self.assertEqual(create("Bob's home").status_code, 409)
-        for i in range(4):
+        # Another user's home name is free to use, and isn't revealed.
+        self.assertEqual(create("Bob's home").status_code, 200)
+        # One of your own is not, whatever the case.
+        self.assertEqual(create("alice's HOME").status_code, 409)
+        for i in range(3):
             self.assertEqual(create(f"Home {i}").status_code, 200)
         self.assertEqual(create("One too many").status_code, 403)
         self.assertEqual(self.alice.memberships.count(), 5)

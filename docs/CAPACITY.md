@@ -301,8 +301,6 @@ Under `/api/capacity/v1/`:
   way to join a home yet. Membership rows are
   only created with a new home. Invites will be links, because email isn't sent
   (#12).
-- **Home names** are unique across all users, which stops everyone having a
-  home called "Personal".
 
 ## Open points
 
