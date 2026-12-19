@@ -6,8 +6,7 @@ import type { Period } from '@/utils/progress'
 import UpkeepMeter from './UpkeepMeter.vue'
 import { upkeepFor, upkeepStatus } from '@/utils/upkeep'
 
-// How well the home is keeping up: points earned (without overdue bonuses)
-// against the ideal, the points a period of every job done on schedule
+// How well the home is keeping up: points earned against the ideal, the points a period of every job done on schedule
 // would earn.
 const { upkeep, period } = defineProps<{ upkeep: HomeUpkeep; period: Period }>()
 
@@ -171,7 +170,7 @@ function howOften(perWeek: number) {
       <div v-if="showBreakdown" class="text-body-medium mt-2">
         <p class="text-medium-emphasis mb-2">
           Every job done on schedule, at its usual points, earns
-          <strong>{{ round(upkeep.ideal_per_week) }}</strong> points a week. Overdue bonuses aren't
+          <strong>{{ round(upkeep.ideal_per_week) }}</strong> points a week. One-off jobs aren't
           counted on either side.
         </p>
         <v-table density="compact">

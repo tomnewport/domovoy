@@ -6,8 +6,7 @@
 Domovoy is a self-hostable web app for **sharing recurring household chores**
 between the members of a household. Instead of a static rota, it assigns each
 job using a transparent, score-balancing algorithm that keeps the workload fair
-over time, works around people's holidays, and nudges overdue tasks back into
-view with bonus points.
+over time and works around people's holidays.
 
 - **Backend:** Django 6 + [django-ninja](https://django-ninja.dev/) REST API (SQLite by default, Postgres via `domovoy_database_url`)
 - **Frontend:** Vue 3 + Vuetify 4 + Pinia single-page app
@@ -31,8 +30,9 @@ Each Regular Job has:
 
 When a job is completed, Domovoy:
 
-1. awards the completer the job's value (plus an **overdue bounty** if someone
-   other than the assignee picks up a late job),
+1. awards the completer the job's value (the same whoever does it and however
+   late: overdue bonuses were removed, as they made whoever was behind fall
+   further behind),
 2. **re-normalises** all members' scores so the lowest is zero (the home's
    `base_score` absorbs the offset), and
 3. **re-assigns** the next occurrence.

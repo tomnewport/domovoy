@@ -56,7 +56,6 @@ A household. Also holds the gamification configuration.
 | `d6_cost` | uint16 | 60 | Score (≈ minutes) needed to earn one extra die |
 | `d6_min` | uint16 | 1 | Minimum dice every member rolls |
 | `d6_max` | uint16 | 6 | Maximum dice a member can roll |
-| `overdue_bounty` | uint16 | 50 | % factor in the overdue bonus formula |
 
 ## `dmv_home.Membership`
 
@@ -109,8 +108,7 @@ completion it's finished (and left out of `GET /definitions`).
 | `next_assigned_start_date` | datetime, nullable | Earliest the assignee can start |
 | `next_assigned_due_date` | datetime, nullable | Deadline |
 
-Computed properties: `days_overdue`, `bonus` (overdue incentive),
-`is_one_off`, `is_finished` (a one-off job with a completion), `waiting_for`
+Computed properties: `is_one_off`, `is_finished` (a one-off job with a completion), `waiting_for`
 (the unfinished prerequisite, if any). `adjust()` leaves one-off jobs alone.
 Key methods:
 `assign()` (compute the next assignee/date — the dice lottery), `claim(user,
@@ -125,8 +123,7 @@ An immutable record of one completion.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `job` | FK → RegularJobDefinition (CASCADE) | `related_name="instances"` |
-| `value` | uint16 | Points awarded (incl. any bonus) |
-| `bonus` | uint16 | The overdue-bonus part of `value`; `value - bonus` is the job's own points (used by upkeep). Recorded from migration `0002`; earlier rows hold an estimate (`value` above the job's `value_max`) |
+| `value` | uint16 | Points awarded. Overdue bonuses, recorded separately from migration `0002` (and estimated before it), were taken back out by `0004` and the field dropped in `0005` |
 | `completed_by` | FK → DmvUser (PROTECT) | `related_name="regular_jobs"` |
 | `assigned_at` / `can_start_at` / `due_at` / `completed_at` | datetime, nullable | Snapshot of the assignment at completion time |
 

@@ -78,32 +78,6 @@ class RegularJobDefinition(models.Model):
         prerequisite = self.blocked_by
         return None if prerequisite.is_finished else prerequisite
 
-    @property
-    def days_overdue(self):
-        if not self.next_assigned_due_date:
-            return 0
-        return (timezone.now() - self.next_assigned_due_date).days
-
-    @property
-    def bonus(self):
-        """Extra points for completing this job when it's someone else's and overdue.
-
-        It grows with how far overdue the job is, relative to how long it was
-        open for, scaled by the home's `overdue_bounty` percentage:
-
-            value_default * (days_overdue / open_for_days) * (overdue_bounty / 100)
-
-        rounded down and capped at 10 x value_default. No bonus before the due
-        date, for jobs with no open window, or in homes with no bounty.
-        `claim()` adds it only when someone other than the assignee claims.
-        """
-        if self.home.overdue_bounty == 0 or self.open_for_days == 0:
-            return 0
-        overdue_fraction = max(0, self.days_overdue) / self.open_for_days
-        bounty_rate = self.home.overdue_bounty / 100
-        bonus = int(self.value_default * overdue_fraction * bounty_rate)
-        return min(bonus, self.value_default * 10)
-
     def snooze_options(self) -> list[SnoozeOption]:
         if not self.next_assigned_due_date:
             return []
@@ -260,12 +234,12 @@ class RegularJobDefinition(models.Model):
         return with_default
 
     def claim(self, user: User, value: Optional[int] = None):
-        bonus = 0
-        if user != self.next_assigned_to:
-            bonus = self.bonus
+        # The job's own points, whoever does it and however late: a bonus for
+        # picking up a late job would raise the helper's score, so the person
+        # behind is given even more jobs and falls further behind.
         with transaction.atomic():
             # First off - increment the user's score. Also find the min score
-            total_value = self.validate_value(value) + bonus
+            total_value = self.validate_value(value)
             all_memberships = self.home.memberships.all()
             for membership in all_memberships:
                 if membership.user == user:
@@ -285,7 +259,6 @@ class RegularJobDefinition(models.Model):
             instance = RegularJobInstance(
                 job=self,
                 value=total_value,
-                bonus=bonus,
                 completed_by=user,
                 assigned_at=self.next_assigned_date,
                 can_start_at=self.next_assigned_start_date,
@@ -350,12 +323,9 @@ class RegularJobInstance(models.Model):
     job = models.ForeignKey(
         to=RegularJobDefinition, on_delete=models.CASCADE, related_name="instances"
     )
-    # Points awarded, including any overdue bonus.
+    # Points awarded. (Overdue bonuses were removed in 0004, which took
+    # them back out of past completions.)
     value = models.PositiveSmallIntegerField()
-    # The overdue bonus part of `value`, so `value - bonus` is the job's own
-    # points (what upkeep compares against). Recorded from 0002; earlier
-    # completions carry an estimate (see that migration).
-    bonus = models.PositiveSmallIntegerField(default=0)
     completed_by = models.ForeignKey(
         to=User, on_delete=models.PROTECT, related_name="regular_jobs"
     )

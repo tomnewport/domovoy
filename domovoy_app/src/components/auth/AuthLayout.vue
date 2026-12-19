@@ -6,7 +6,7 @@ const { compact = false } = defineProps<{ compact?: boolean }>()
 const features = [
   { icon: 'mdi-dice-multiple-outline', text: 'Jobs shared out by points and a roll of the dice' },
   { icon: 'mdi-palm-tree', text: 'Chores are scheduled around holidays' },
-  { icon: 'mdi-medal-outline', text: 'Bonus points for picking up late jobs' }
+  { icon: 'mdi-chart-box-outline', text: 'See how your home is keeping up' }
 ]
 </script>
 <template>

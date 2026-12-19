@@ -135,7 +135,7 @@ All endpoints require a **session key** and are scoped to the caller's homes.
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,
 or a user id).
 `200` → `list[RegularJobDefinitionSchema]` (the full job incl. `rules`,
-computed `bonus`, and `next_assigned_*` scheduling fields; `kind`, `blocked_by`,
+the `next_assigned_*` scheduling fields; `kind`, `blocked_by`,
 and `waiting_for`: the id of the one-off job this one is still waiting for, or
 `null`). One-off jobs that have been done are left out.
 
@@ -165,7 +165,7 @@ yours). Body — `OneOffJobRequest`:
 - `blocked_by` (optional): another one-off job in the same home, not yet done,
   that has to be done first; `400` otherwise.
 
-It has no rules or assignee, no overdue bonus, and is never rescheduled.
+It has no rules or assignee, and is never rescheduled.
 Limited to 500 jobs per home with the regular ones. `200` →
 `RegularJobDefinitionSchema`.
 
@@ -190,7 +190,7 @@ Body — `CreateRegularJobInstanceRequest`:
   a retry from counting twice. (The due date can't do this: a daily job done
   early is due "tomorrow" again.) The job row is locked while this is checked.
 
-Awards points (plus overdue bonus if a non-assignee rescues a late job),
+Awards the job's points (the same whoever does it and however late),
 re-normalises scores, records the instance, and re-assigns the next
 occurrence. A one-off job is then finished: claiming it again is `409`, and
 while it's waiting for another one-off job, `400` (with that job's name).
@@ -224,7 +224,7 @@ member, `id`, `name`, `name_short`, `relative_score` (the fairness balance) and
 Newest first. Optional query params: `home_id`, `user_id`, `since` (datetime),
 `before` (datetime; pass the last item's `completed_at` for the next page) and
 `limit` (1–100, default 30). `200` → `list[JobCompletionSchema]`: `id`,
-`job_id`, `job_name`, `home_id`, `value` (points, including any overdue bonus),
+`job_id`, `job_name`, `home_id`, `value` (points),
 `completed_by_id`, `completed_at`, `due_at`, and `on_time` (completed by the end
 of its due date; `null` if it had none).
 
@@ -235,8 +235,8 @@ member. `200` → `HomeUpkeep`:
   Each job's rules are simulated over two years to get its average occurrences
   per week (from the average gap between scheduled dates), times its
   `value_default`. Jobs without rules count for nothing.
-- `dates` / `daily_points`: points actually earned each day, **without**
-  overdue bonuses (`value - bonus`), oldest first.
+- `dates` / `daily_points`: points actually earned each day from regular jobs,
+  oldest first.
 - `daily_jobs` / `daily_on_time` / `daily_late`: jobs completed each day, and
   how many of those met or missed their due date (by the same test as
   `on_time` in `GET /instances`; jobs with no due date are in neither).

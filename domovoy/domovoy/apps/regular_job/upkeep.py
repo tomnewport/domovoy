@@ -2,8 +2,7 @@
 
 The ideal is what the home would earn in a week if every job were done
 exactly as its rules schedule it, at its default value. The actual is the
-points really earned, without overdue bonuses (those reward rescuing a late
-job, not extra work). Comparing the two says whether the housework is
+points really earned. Comparing the two says whether the housework is
 keeping pace, whoever did it. One-off jobs are left out of both: they're not
 part of the schedule, and one big one would hide a week of slipping.
 """
@@ -63,7 +62,7 @@ class HomeUpkeep(pydantic.BaseModel):
     home_id: int
     ideal_per_week: float  # sum of points_per_week over the jobs
     dates: list[datetime]  # one per day, oldest first
-    daily_points: list[int]  # points earned each day, without bonuses
+    daily_points: list[int]  # points earned each day
     daily_jobs: list[int]  # jobs completed each day
     daily_on_time: list[int]  # of those, ones that had a due date and met it
     daily_late: list[int]  # and ones completed after their due date
@@ -96,7 +95,7 @@ def get_upkeep(home: Home, days: int) -> HomeUpkeep:
         .annotate(day=TruncDate("completed_at"))
         .values("day")
         .annotate(
-            points=Sum(F("value") - F("bonus")),
+            points=Sum("value"),
             jobs=Count("id"),
             # The same test as a completion's `on_time` in the activity feed.
             on_time=Count("id", filter=Q(due_at__isnull=False, completed_at__lte=F("due_at"))),

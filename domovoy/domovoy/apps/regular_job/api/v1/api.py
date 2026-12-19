@@ -123,7 +123,7 @@ def apply_one_off(job: RegularJobDefinition, data: OneOffJobRequest) -> None:
     job.criticality = data.priority
     job.blocked_by = prerequisite
     job.rules = {}
-    job.open_for_days = 0  # so no overdue bonus
+    job.open_for_days = 0
     job.next_assigned_to = None  # anyone can do it
     job.next_assigned_start_date = start_of_day(data.start_date) if data.start_date else None
     job.next_assigned_due_date = before_midnight(data.due_date) if data.due_date else None
@@ -340,7 +340,7 @@ def home_upkeep(request: HttpRequest, home_id: int, days: int = Query(56, ge=7, 
     `ideal_per_week`: the points a week of every job done on schedule would
     earn (each job's occurrences per week, from its rules over a year, times
     its default value). `daily_points`: points actually earned each day of
-    the last `days`, without overdue bonuses. `daily_jobs`, `daily_on_time`
+    the last `days`. `daily_jobs`, `daily_on_time`
     and `daily_late`: jobs completed each day, and how many of those met or
     missed a due date. `jobs`: each job's share of the ideal.
     """
