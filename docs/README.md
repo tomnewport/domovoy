@@ -12,6 +12,7 @@ quickstart, then dive into the area you need:
 | [DATABASE.md](DATABASE.md) | Configuring SQLite vs Postgres (`domovoy_database_url`) and moving existing data from SQLite to Postgres. |
 | [API.md](API.md) | The full REST API: every endpoint, its auth mode, and request/response shapes. |
 | [FRONTEND.md](FRONTEND.md) | The Vue 3 SPA: API client, Pinia stores, routing, components, theming. |
+| [CAPACITY.md](CAPACITY.md) | **Design, not yet built:** the capacity planner (commitments across homes, year calendar, sharing levels). |
 | [../CLAUDE.md](../CLAUDE.md) | Commands, conventions, and gotchas for contributors/agents. |
 
 ## Live API docs
