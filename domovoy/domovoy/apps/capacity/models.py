@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.db import models
 from django.db.models.functions import Lower
 
-from domovoy.apps.capacity.patterns import nominal_dates
 from domovoy.apps.capacity.shapes import Phase, Repeat
 from domovoy.apps.dmv_home.models import Home
 
@@ -149,24 +148,6 @@ class Part(models.Model):
 
     def repeat_rule(self) -> Optional[Repeat]:
         return Repeat.model_validate(self.repeat) if self.repeat else None
-
-    def sync_occurrences(self):
-        """Make the stored occurrences match the pattern. Occurrences are
-        matched by their position in the series, so a variation stays with
-        its occurrence; those past the new end are deleted."""
-        dates = nominal_dates(self.start_date, self.repeat_rule())
-        existing = {o.index: o for o in self.occurrences.all()}
-        changed, new = [], []
-        for index, nominal in enumerate(dates):
-            occurrence = existing.get(index)
-            if occurrence is None:
-                new.append(Occurrence(part=self, index=index, nominal_date=nominal))
-            elif occurrence.nominal_date != nominal:
-                occurrence.nominal_date = nominal
-                changed.append(occurrence)
-        Occurrence.objects.bulk_create(new)
-        Occurrence.objects.bulk_update(changed, ["nominal_date"])
-        self.occurrences.filter(index__gte=len(dates)).delete()
 
 
 class Occurrence(models.Model):

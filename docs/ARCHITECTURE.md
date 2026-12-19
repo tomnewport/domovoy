@@ -81,6 +81,12 @@ Stand-alone: nothing here touches jobs or holidays. See
 - **`load.py`** — expands commitments into days, adds them up per home, then
   per person over all their homes (planner on or off), and works out weekly
   utilisation against the person's normal capacity (`dmv_user/day_slots.py`).
+  A draft (`Source`) can stand in for a stored commitment, for previews.
+- **`plans.py`** — what saving a part would do to its occurrences:
+  `plan_part` matches old occurrences to the new pattern's dates, asks about
+  the ones changed one by one that would move, and splits a series with past
+  occurrences; `apply` writes the plan, moving occurrence rows rather than
+  recreating them.
 
 ## The rules engine
 

@@ -3,8 +3,10 @@ by `capacity.access.Viewer`."""
 
 from datetime import date
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
+from django.utils import timezone
 from django.db.models import Prefetch
 from django.http import HttpRequest
 from ninja import Query, Router
@@ -12,15 +14,23 @@ from ninja.errors import HttpError
 
 from domovoy.apps.capacity.access import Viewer
 from domovoy.apps.capacity.api.v1.schemas import (
+    CommitmentEditSchema,
     CommitmentSchema,
     CreateCommitmentRequest,
+    DecisionRequest,
+    HomeChoiceSchema,
     LoadSchema,
+    OccurrenceChangeRequest,
     PartRequest,
     PersonSchema,
+    PreviewRequest,
+    PreviewSchema,
     UpdateCommitmentRequest,
 )
-from domovoy.apps.capacity.load import MAX_RANGE_DAYS, load_for
-from domovoy.apps.capacity.models import Commitment, Part, Tag
+from domovoy.apps.capacity.load import MAX_RANGE_DAYS, Source, load_for
+from domovoy.apps.capacity.models import Commitment, Occurrence, Part, Tag
+from domovoy.apps.capacity.plans import Choice, Decision, PartChange, PartPlan, apply, plan_part
+from domovoy.apps.dmv_home.models import Home
 from domovoy.apps.dmv_user.day_slots import SLOTS
 from domovoy.security.session_key import SessionHeader
 
@@ -47,6 +57,38 @@ def slot_values(values: list[int]) -> dict:
     return {slot.value: value for slot, value in zip(SLOTS, values)}
 
 
+def days_out(days) -> list[dict]:
+    return [
+        {
+            "date": day,
+            "confirmed": slot_values(load.confirmed),
+            "tentative": slot_values(load.tentative),
+        }
+        for day, load in days.items()
+    ]
+
+
+def bars_out(placed) -> list[dict]:
+    return [
+        {
+            "commitment_id": p.commitment.id or 0,
+            "part_id": p.part_id or 0,
+            "occurrence_index": p.occurrence.index,
+            "phase": p.span.phase,
+            "first": p.span.first,
+            "last": p.span.last,
+        }
+        for p in placed
+    ]
+
+
+def check_range(start: date, end: date):
+    if end < start:
+        raise HttpError(400, "The range ends before it starts")
+    if (end - start).days > MAX_RANGE_DAYS:
+        raise HttpError(400, "The range is too long")
+
+
 @capacity_v1_router.get("load", response={200: LoadSchema})
 def get_load(
     request: HttpRequest, start: date, end: date, people: Optional[list[int]] = Query(None)
@@ -56,10 +98,7 @@ def get_load(
 
     Totals always count every home a person belongs to. Commitments and their
     bars are included only where you may see them in full."""
-    if end < start:
-        raise HttpError(400, "The range ends before it starts")
-    if (end - start).days > MAX_RANGE_DAYS:
-        raise HttpError(400, "The range is too long")
+    check_range(start, end)
     viewer = Viewer(request.user)
     persons = [viewer.person(user_id) for user_id in dict.fromkeys(people or [request.user.id])]
     report = load_for(viewer, persons, start, end)
@@ -71,14 +110,7 @@ def get_load(
                 "user_id": p.person.user.id,
                 "detail": p.person.detail,
                 "normal_capacity": p.normal.root,
-                "days": [
-                    {
-                        "date": day,
-                        "confirmed": slot_values(load.confirmed),
-                        "tentative": slot_values(load.tentative),
-                    }
-                    for day, load in p.days.items()
-                ],
+                "days": days_out(p.days),
                 "weeks": p.weeks,
                 "commitment_ids": p.commitment_ids,
             }
@@ -92,20 +124,11 @@ def get_load(
                 "name": c.name,
                 "status": c.status,
                 "tags": sorted(t.name for t in c.tags.all()),
+                "can_change": viewer.can_change(c),
             }
             for c in report.commitments
         ],
-        "bars": [
-            {
-                "commitment_id": p.commitment.id,
-                "part_id": p.occurrence.part_id,
-                "occurrence_index": p.occurrence.index,
-                "phase": p.span.phase,
-                "first": p.span.first,
-                "last": p.span.last,
-            }
-            for p in report.placed
-        ],
+        "bars": bars_out(report.placed),
     }
 
 
@@ -193,28 +216,78 @@ def set_tags(commitment: Commitment, names: list[str]):
     commitment.tags.set(tags.values())
 
 
-def save_parts(commitment: Commitment, parts: list[PartRequest]):
-    """Make the commitment's parts these: change those with an id, add those
-    without, and delete the rest."""
-    existing = {p.id: p for p in commitment.parts.all()}
-    keep = set()
+def today_for(user) -> date:
+    """Today where the user is: what's past doesn't move."""
+    return timezone.now().astimezone(ZoneInfo(user.timezone)).date()
+
+
+def change_of(given: PartRequest) -> PartChange:
+    return PartChange(
+        name=given.name,
+        start_date=given.start_date,
+        main=given.main,
+        preparation=given.preparation,
+        wrap_up=given.wrap_up,
+        repeat=given.repeat,
+    )
+
+
+def plan_parts(
+    commitment: Optional[Commitment],
+    parts: list[PartRequest],
+    decisions: list[DecisionRequest],
+    today: date,
+) -> tuple[list[tuple[Optional[Part], PartPlan]], list[Part]]:
+    """A plan for each part given, and the stored parts left out (to delete)."""
+    existing = (
+        {p.id: p for p in commitment.parts.prefetch_related("occurrences")} if commitment else {}
+    )
+    by_occurrence = {
+        (d.part_id, d.index): Decision(d.part_id, d.index, d.choice, d.date) for d in decisions
+    }
+    plans = []
     for given in parts:
-        if given.id is None:
-            part = Part(commitment=commitment)
-        elif given.id in existing:
-            part = existing[given.id]
-        else:
+        if given.id is not None and given.id not in existing:
             raise HttpError(400, f"Part {given.id} is not part of this commitment")
-        part.name = given.name
-        part.start_date = given.start_date
-        part.main = given.main.model_dump(mode="json")
-        part.preparation = given.preparation.model_dump(mode="json") if given.preparation else None
-        part.wrap_up = given.wrap_up.model_dump(mode="json") if given.wrap_up else None
-        part.repeat = given.repeat.model_dump(mode="json") if given.repeat else None
-        part.save()
-        part.sync_occurrences()
-        keep.add(part.id)
-    commitment.parts.exclude(id__in=keep).delete()
+        part = existing.get(given.id) if given.id is not None else None
+        plans.append((part, plan_part(part, change_of(given), by_occurrence, today)))
+    given_ids = {given.id for given in parts}
+    return plans, [p for pid, p in existing.items() if pid not in given_ids]
+
+
+def plans_out(plans: list[tuple[Optional[Part], PartPlan]]) -> list[dict]:
+    out = []
+    for _, plan in plans:
+        unanswered = {id(q) for q in plan.unanswered}
+        out.append(
+            {
+                "part_id": plan.part_id,
+                "name": plan.change.name,
+                "split": plan.split,
+                "kept": plan.kept,
+                "moved": plan.moved,
+                "added": plan.added,
+                "removed": plan.removed,
+                "questions": [
+                    {
+                        "part_id": plan.part_id,
+                        "part_name": plan.change.name,
+                        "index": q.index,
+                        "start": q.start,
+                        "offset_days": q.offset_days,
+                        "length_override": q.length_override,
+                        "cancelled": q.cancelled,
+                        "removed": q.nominal_date is None,
+                        "keep_variation": q.outcome(Choice.KEEP_VARIATION, None),
+                        "keep_date": q.outcome(Choice.KEEP_DATE, None),
+                        "follow_pattern": q.outcome(Choice.FOLLOW_PATTERN, None),
+                        "answered": id(q) not in unanswered,
+                    }
+                    for q in plan.questions
+                ],
+            }
+        )
+    return out
 
 
 @capacity_v1_router.post("commitments", response={200: CommitmentSchema})
@@ -233,15 +306,40 @@ def create_commitment(request: HttpRequest, body: CreateCommitmentRequest):
         updated_by=request.user,
     )
     set_tags(commitment, body.tags)
-    save_parts(commitment, body.parts)
+    for given in body.parts:
+        if given.id is not None:
+            raise HttpError(400, "New parts have no id")
+        plan = plan_part(None, change_of(given), {}, today_for(request.user))
+        apply(plan, Part(commitment=commitment))
     return reloaded(commitment.id, viewer)
 
 
-@capacity_v1_router.patch("commitments/{commitment_id}", response={200: CommitmentSchema})
+@capacity_v1_router.patch(
+    "commitments/{commitment_id}",
+    response={200: CommitmentEditSchema, 409: CommitmentEditSchema},
+)
 @transaction.atomic
-def update_commitment(request: HttpRequest, commitment_id: int, body: UpdateCommitmentRequest):
+def update_commitment(
+    request: HttpRequest, commitment_id: int, body: UpdateCommitmentRequest, dry_run: bool = False
+):
+    """Change a commitment. With `parts`, each part's occurrences are planned
+    first (docs/CAPACITY.md, "Editing patterns"): occurrences that never
+    varied follow a changed pattern; varied ones it would move or remove need
+    a decision in `decisions`. Without one for each, nothing is saved and the
+    answer is 409 with the questions. `dry_run` only plans."""
     viewer = Viewer(request.user)
     commitment = viewer.commitment(commitment_id, change=True)
+    plans, deleted = ([], [])
+    if body.parts is not None:
+        plans, deleted = plan_parts(
+            commitment, body.parts, body.decisions, today_for(request.user)
+        )
+    result = {"applied": False, "plans": plans_out(plans), "deleted_parts": [p.id for p in deleted]}
+    if dry_run:
+        return 200, {**result, "commitment": None}
+    if any(plan.unanswered for _, plan in plans):
+        return 409, {**result, "commitment": None}
+
     for name in ("name", "description", "status"):
         if (value := getattr(body, name)) is not None:
             setattr(commitment, name, value)
@@ -249,11 +347,122 @@ def update_commitment(request: HttpRequest, commitment_id: int, body: UpdateComm
     commitment.save()
     if body.tags is not None:
         set_tags(commitment, body.tags)
-    if body.parts is not None:
-        save_parts(commitment, body.parts)
+    for part in deleted:
+        part.delete()
+    for part, plan in plans:
+        apply(plan, part or Part(commitment=commitment))
+    return 200, {**result, "applied": True, "commitment": reloaded(commitment.id, viewer)}
+
+
+@capacity_v1_router.patch(
+    "parts/{part_id}/occurrences/{index}", response={200: CommitmentSchema}
+)
+@transaction.atomic
+def change_occurrence(
+    request: HttpRequest, part_id: int, index: int, body: OccurrenceChangeRequest
+):
+    """Move one occurrence (`start`), change its length, or cancel it. The
+    pattern stays as it is."""
+    viewer = Viewer(request.user)
+    occurrence = Occurrence.objects.filter(
+        part_id=part_id, index=index, part__commitment__home_id__in=viewer.detail_home_ids
+    ).first()
+    if occurrence is None:
+        raise HttpError(404, "Occurrence not found")
+    commitment = viewer.commitment(occurrence.part.commitment_id, change=True)
+    if body.start is not None:
+        occurrence.offset_days = (body.start - occurrence.nominal_date).days
+    if "length_override" in body.model_fields_set:
+        occurrence.length_override = body.length_override
+    if body.cancelled is not None:
+        occurrence.cancelled = body.cancelled
+    occurrence.save()
+    commitment.updated_by = request.user
+    commitment.save(update_fields=["updated_by", "updated_at"])
     return reloaded(commitment.id, viewer)
 
 
 @capacity_v1_router.delete("commitments/{commitment_id}", response={200: None})
 def delete_commitment(request: HttpRequest, commitment_id: int):
     Viewer(request.user).commitment(commitment_id, change=True).delete()
+
+
+@capacity_v1_router.get("homes", response={200: list[HomeChoiceSchema]})
+def list_homes(request: HttpRequest):
+    """The homes you can add commitments to: those you can edit, and the
+    single-person homes of anyone sharing read-write with you, with the
+    planner on."""
+    viewer = Viewer(request.user)
+    homes = (
+        Home.objects.filter(id__in=viewer.write_home_ids, capacity_enabled=True)
+        .prefetch_related("memberships")
+        .order_by("name")
+    )
+    return [
+        {"id": h.id, "name": h.name, "member_ids": [m.user_id for m in h.memberships.all()]}
+        for h in homes
+    ]
+
+
+def draft_source(commitment: Commitment, plans) -> Source:
+    """The draft as load.py expands it: unsaved occurrences, and for a split
+    part, its past occurrences as they are."""
+    parts = []
+    for part, plan in plans:
+        if plan.split:
+            kept = sorted(part.occurrences.all(), key=lambda o: o.index)[: plan.kept]
+            parts.append((part.id, part.shape(), kept))
+        occurrences = [
+            Occurrence(
+                index=p.index,
+                nominal_date=p.nominal_date,
+                offset_days=p.offset_days,
+                length_override=p.length_override,
+                cancelled=p.cancelled,
+            )
+            for p in plan.occurrences
+        ]
+        part_id = None if plan.split or part is None else part.id
+        parts.append((part_id, plan.change.shape(), occurrences))
+    return Source(commitment, parts)
+
+
+@capacity_v1_router.post("preview", response={200: PreviewSchema})
+def preview(request: HttpRequest, body: PreviewRequest):
+    """Each member's load from `start` to `end` without and with a draft: a
+    new commitment for `home_id`, or changes to `commitment_id`. Nothing is
+    saved. Questions without a decision take their default (keep the
+    variation; remove those past the end)."""
+    check_range(body.start, body.end)
+    viewer = Viewer(request.user)
+    if body.commitment_id is not None:
+        stored = viewer.commitment(body.commitment_id, change=True)
+        draft = Commitment(id=stored.id, home_id=stored.home_id, name=stored.name, status=body.status)
+    else:
+        home = viewer.home_to_add_to(body.home_id)
+        stored = None
+        draft = Commitment(home_id=home.id, name="", status=body.status)
+    plans, _ = plan_parts(stored, body.parts, body.decisions, today_for(request.user))
+    source = draft_source(draft, plans)
+
+    member_ids = Home.objects.get(id=draft.home_id).memberships.values_list("user_id", flat=True)
+    people = [viewer.people[i] for i in member_ids if i in viewer.people]
+    before = load_for(viewer, people, body.start, body.end)
+    after = load_for(viewer, people, body.start, body.end, draft=source)
+    return {
+        "start": after.start,
+        "end": after.end,
+        "people": [
+            {
+                "user_id": b.person.user.id,
+                "detail": b.person.detail,
+                "before": days_out(b.days),
+                "after": days_out(a.days),
+                "weeks_before": b.weeks,
+                "weeks_after": a.weeks,
+            }
+            for b, a in zip(before.people, after.people)
+        ],
+        "bars": bars_out([p for p in after.placed if p.commitment is draft]),
+        "plans": plans_out(plans),
+    }

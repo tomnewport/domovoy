@@ -1,4 +1,5 @@
 from datetime import date
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
@@ -320,8 +321,8 @@ class SharingTests(PlannerTestCase):
             f"/api/capacity/v1/commitments/{self.private['id']}", {"status": "tentative"}
         )
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response.json()["updated_by_name"], "Bob")
-        self.assertEqual(response.json()["created_by_name"], "Alice")
+        self.assertEqual(response.json()["commitment"]["updated_by_name"], "Bob")
+        self.assertEqual(response.json()["commitment"]["created_by_name"], "Alice")
         self.create(self.as_bob, self.secret, HOLIDAY, name="Booked for Alice")
 
         # The band's commitments involve Carol too.
@@ -420,27 +421,17 @@ class CommitmentTests(PlannerTestCase):
                 )
                 self.assertEqual(response.status_code, 422, response.content)
 
-    def test_editing_a_pattern_keeps_variations_by_position(self):
+    def test_parts_left_out_are_deleted(self):
         theatre = self.create(self.as_alice, self.secret, THEATRE)
-        rehearsals = theatre["parts"][0]
-        Occurrence.objects.filter(part_id=rehearsals["id"], index=2).update(offset_days=1)
-
-        parts = [
-            {**THEATRE[0], "id": rehearsals["id"], "start_date": "2027-04-06",
-             "repeat": {"every": 1, "unit": "week", "count": 6}},
-        ]
+        rehearsals = {**THEATRE[0], "id": theatre["parts"][0]["id"]}
         response = self.as_alice.patch_json(
-            f"/api/capacity/v1/commitments/{theatre['id']}", {"parts": parts}
+            f"/api/capacity/v1/commitments/{theatre['id']}", {"parts": [rehearsals]}
         )
         self.assertEqual(response.status_code, 200, response.content)
-        updated = response.json()
-        # The performances were left out, so they're gone.
-        self.assertEqual([p["name"] for p in updated["parts"]], ["Rehearsals"])
-        occurrences = updated["parts"][0]["occurrences"]
-        self.assertEqual(len(occurrences), 6)
-        self.assertEqual(occurrences[2]["nominal_date"], "2027-04-20")
-        self.assertEqual(occurrences[2]["start"], "2027-04-21")
-        self.assertEqual(Occurrence.objects.filter(part_id=rehearsals["id"]).count(), 6)
+        result = response.json()
+        self.assertEqual(result["deleted_parts"], [theatre["parts"][1]["id"]])
+        self.assertEqual([p["name"] for p in result["commitment"]["parts"]], ["Rehearsals"])
+        self.assertEqual(Occurrence.objects.count(), 8)
 
     def test_parts_from_another_commitment_are_refused(self):
         first = self.create(self.as_alice, self.secret, HOLIDAY)
@@ -478,6 +469,227 @@ class CommitmentTests(PlannerTestCase):
         self.assertEqual(response.status_code, 200)
         self.flat.refresh_from_db()
         self.assertFalse(self.flat.capacity_enabled)
+
+
+WEDNESDAYS = {
+    "name": "Rehearsals",
+    "start_date": "2027-05-05",  # a Wednesday
+    "main": phase(1, 0, 0, 100),
+    "repeat": {"every": 1, "unit": "week", "count": 4},  # 5, 12, 19 and 26 May
+}
+
+
+@mock.patch("domovoy.apps.capacity.api.v1.api.today_for", return_value=date(2027, 4, 15))
+class PatternEditTests(PlannerTestCase):
+    """Changing a pattern (docs/CAPACITY.md, "Editing patterns")."""
+
+    def rehearsals(self, vary=None):
+        """Weekly rehearsals; `vary` moves occurrences: {index: start}."""
+        commitment = self.create(self.as_alice, self.secret, [WEDNESDAYS])
+        part_id = commitment["parts"][0]["id"]
+        for index, start in (vary or {}).items():
+            response = self.as_alice.patch_json(
+                f"/api/capacity/v1/parts/{part_id}/occurrences/{index}", {"start": start}
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+        return commitment["id"], part_id
+
+    def edit(self, commitment_id, part_id, decisions=(), dry_run=False, **change):
+        query = "?dry_run=true" if dry_run else ""
+        return self.as_alice.patch_json(
+            f"/api/capacity/v1/commitments/{commitment_id}{query}",
+            {"parts": [{**WEDNESDAYS, "id": part_id, **change}], "decisions": list(decisions)},
+        )
+
+    @staticmethod
+    def starts(result, part=0):
+        return [o["start"] for o in result["commitment"]["parts"][part]["occurrences"]]
+
+    def test_unvaried_occurrences_follow_the_pattern(self, _today):
+        commitment_id, part_id = self.rehearsals()
+        response = self.edit(commitment_id, part_id, start_date="2027-05-04")
+        self.assertEqual(response.status_code, 200, response.content)
+        result = response.json()
+        self.assertEqual(result["plans"][0]["moved"], 4)
+        self.assertEqual(result["plans"][0]["questions"], [])
+        self.assertEqual(
+            self.starts(result), ["2027-05-04", "2027-05-11", "2027-05-18", "2027-05-25"]
+        )
+
+    def test_wednesday_to_tuesday_asks_about_the_one_on_thursday(self, _today):
+        commitment_id, part_id = self.rehearsals(vary={1: "2027-05-13"})
+
+        response = self.edit(commitment_id, part_id, dry_run=True, start_date="2027-05-04")
+        self.assertEqual(response.status_code, 200)
+        plan = response.json()["plans"][0]
+        self.assertEqual(plan["moved"], 3)
+        [question] = plan["questions"]
+        self.assertEqual(
+            (question["index"], question["start"], question["answered"]),
+            (1, "2027-05-13", False),
+        )
+        self.assertEqual(question["keep_variation"], "2027-05-12")  # Wednesday, +1 day
+        self.assertEqual(question["keep_date"], "2027-05-13")  # Thursday
+        self.assertEqual(question["follow_pattern"], "2027-05-11")  # Tuesday
+        self.assertEqual(
+            Occurrence.objects.get(part_id=part_id, index=0).nominal_date, date(2027, 5, 5)
+        )  # a dry run saves nothing
+
+        response = self.edit(commitment_id, part_id, start_date="2027-05-04")
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.json()["applied"])
+        self.assertEqual(len(response.json()["plans"][0]["questions"]), 1)
+
+    def test_each_choice(self, _today):
+        for choice, extra, expected in (
+            ("keep_variation", {}, "2027-05-12"),
+            ("keep_date", {}, "2027-05-13"),
+            ("follow_pattern", {}, "2027-05-11"),
+            ("date", {"date": "2027-05-14"}, "2027-05-14"),
+        ):
+            with self.subTest(choice):
+                commitment_id, part_id = self.rehearsals(vary={1: "2027-05-13"})
+                response = self.edit(
+                    commitment_id,
+                    part_id,
+                    decisions=[{"part_id": part_id, "index": 1, "choice": choice, **extra}],
+                    start_date="2027-05-04",
+                )
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(self.starts(response.json())[1], expected)
+                self.assertEqual(self.starts(response.json())[2], "2027-05-18")
+
+    def test_a_moved_start_matches_by_nearest_date(self, _today):
+        commitment_id, part_id = self.rehearsals(vary={2: "2027-05-21"})
+        # A week later: 12 May to 2 June.
+        response = self.edit(commitment_id, part_id, start_date="2027-05-12")
+        self.assertEqual(response.status_code, 200, response.content)
+        result = response.json()
+        plan = result["plans"][0]
+        self.assertEqual((plan["added"], plan["removed"], plan["questions"]), (1, 1, []))
+        # The varied one keeps its place: its date is still in the pattern.
+        self.assertEqual(
+            self.starts(result), ["2027-05-12", "2027-05-21", "2027-05-26", "2027-06-02"]
+        )
+
+    def test_a_shortened_series_asks_before_removing_varied_occurrences(self, _today):
+        commitment_id, part_id = self.rehearsals(vary={3: "2027-05-27"})
+        shorter = {"repeat": {"every": 1, "unit": "week", "count": 2}}
+        response = self.edit(commitment_id, part_id, **shorter)
+        self.assertEqual(response.status_code, 409)
+        [question] = response.json()["plans"][0]["questions"]
+        self.assertTrue(question["removed"])
+        self.assertIsNone(question["keep_variation"])
+        self.assertEqual(response.json()["plans"][0]["removed"], 2)
+
+        response = self.edit(
+            commitment_id,
+            part_id,
+            decisions=[{"part_id": part_id, "index": 3, "choice": "remove"}],
+            **shorter,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.starts(response.json()), ["2027-05-05", "2027-05-12"])
+
+    def test_past_occurrences_stay_put(self, today):
+        today.return_value = date(2027, 5, 20)  # 5, 12 and 19 May are past
+        commitment_id, part_id = self.rehearsals(vary={3: "2027-05-27"})
+        response = self.edit(
+            commitment_id,
+            part_id,
+            decisions=[{"part_id": part_id, "index": 3, "choice": "keep_date"}],
+            start_date="2027-05-04",
+            main=phase(1, 0, 0, 50),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        result = response.json()
+        self.assertTrue(result["plans"][0]["split"])
+        self.assertEqual(result["plans"][0]["kept"], 3)
+        old, new = result["commitment"]["parts"]
+        self.assertEqual(
+            [o["start"] for o in old["occurrences"]], ["2027-05-05", "2027-05-12", "2027-05-19"]
+        )
+        self.assertEqual(old["main"]["load"]["evening"], 100)
+        self.assertEqual(old["repeat"]["count"], 3)
+        self.assertEqual(new["start_date"], "2027-05-25")
+        self.assertEqual(new["repeat"]["count"], 1)
+        self.assertEqual(new["main"]["load"]["evening"], 50)
+        self.assertEqual([o["start"] for o in new["occurrences"]], ["2027-05-27"])
+        # The same occurrence, carried over to the new part.
+        self.assertEqual(Occurrence.objects.get(part_id=new["id"]).offset_days, 2)
+
+    def test_a_rename_alone_does_not_split(self, today):
+        today.return_value = date(2027, 5, 20)
+        commitment_id, part_id = self.rehearsals()
+        response = self.edit(commitment_id, part_id, name="Rehearsal")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(response.json()["plans"][0]["split"])
+        self.assertEqual(len(response.json()["commitment"]["parts"]), 1)
+
+    def test_one_occurrence(self, _today):
+        commitment_id, part_id = self.rehearsals()
+        url = f"/api/capacity/v1/parts/{part_id}/occurrences/1"
+        response = self.as_alice.patch_json(url, {"length_override": 2, "cancelled": True})
+        occurrence = response.json()["parts"][0]["occurrences"][1]
+        self.assertEqual((occurrence["length_override"], occurrence["cancelled"]), (2, True))
+        response = self.as_alice.patch_json(url, {"length_override": None, "cancelled": False})
+        occurrence = response.json()["parts"][0]["occurrences"][1]
+        self.assertEqual((occurrence["length_override"], occurrence["cancelled"]), (None, False))
+
+        self.assertEqual(self.as_bob.patch_json(url, {"cancelled": True}).status_code, 404)
+        self.share(CapacitySharing.READ)
+        self.assertEqual(self.as_bob.patch_json(url, {"cancelled": True}).status_code, 403)
+
+
+class PreviewTests(PlannerTestCase):
+    def preview(self, client, **body):
+        response = client.post_json(
+            "/api/capacity/v1/preview", {"start": "2027-07-05", "end": "2027-07-18", **body}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def test_a_new_commitment(self):
+        result = self.preview(self.as_alice, home_id=self.flat.id, parts=HOLIDAY)
+        self.assertFalse(Commitment.objects.exists())
+        people = {p["user_id"]: p for p in result["people"]}
+        self.assertEqual(set(people), {self.alice.id, self.bob.id})
+        alice = people[self.alice.id]
+        self.assertEqual(alice["before"], [])
+        self.assertEqual(alice["after"][1]["date"], "2027-07-10")
+        self.assertEqual(alice["after"][1]["confirmed"]["morning"], 100)
+        self.assertEqual({b["phase"] for b in result["bars"]}, {"preparation", "main", "wrap_up"})
+        self.assertEqual({b["commitment_id"] for b in result["bars"]}, {0})
+
+    def test_changes_to_a_commitment(self):
+        holiday = self.create(self.as_alice, self.secret, HOLIDAY)
+        shorter = [{**HOLIDAY[0], "id": holiday["parts"][0]["id"], "main": phase(3, 100, 100, 100)}]
+        result = self.preview(
+            self.as_alice, commitment_id=holiday["id"], parts=shorter, status="tentative"
+        )
+        [alice] = result["people"]
+        before = {d["date"]: d for d in alice["before"]}
+        after = {d["date"]: d for d in alice["after"]}
+        self.assertIn("2027-07-16", before)
+        self.assertNotIn("2027-07-16", after)
+        self.assertEqual(after["2027-07-12"]["tentative"]["morning"], 100)
+        self.assertEqual(after["2027-07-12"]["confirmed"]["morning"], 0)
+        self.assertEqual(Commitment.objects.get().status, "confirmed")
+
+    def test_only_where_you_could_save(self):
+        response = self.as_bob.post_json(
+            "/api/capacity/v1/preview",
+            {"home_id": self.flat.id, "parts": HOLIDAY, "start": "2027-07-05", "end": "2027-07-18"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_homes_you_can_add_to(self):
+        names = [h["name"] for h in self.as_alice.get("/api/capacity/v1/homes").json()]
+        self.assertEqual(names, ["Band", "Flat", "Secret project"])
+        self.assertEqual(self.as_bob.get("/api/capacity/v1/homes").json(), [])
+        self.share(CapacitySharing.WRITE)
+        homes = self.as_bob.get("/api/capacity/v1/homes").json()
+        self.assertEqual(homes, [{"id": self.secret.id, "name": "Secret project", "member_ids": [self.alice.id]}])
 
 
 class PatternTests(SimpleTestCase):

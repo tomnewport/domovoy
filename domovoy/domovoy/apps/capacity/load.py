@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from domovoy.apps.capacity.access import Person, Viewer
-from domovoy.apps.capacity.models import Commitment, CommitmentStatus, Occurrence, Span
+from domovoy.apps.capacity.models import Commitment, CommitmentStatus, Occurrence, PartShape, Span
 from domovoy.apps.dmv_home.models import Membership
 from domovoy.apps.dmv_user.day_slots import SLOTS, NormalCapacity
 
@@ -40,25 +40,41 @@ class DayLoad:
 
 
 @dataclass
+class Source:
+    """A commitment's parts, each with its shape and occurrences. A draft's
+    are unsaved, so previews and saved commitments expand the same way."""
+
+    commitment: Commitment
+    parts: list[tuple[int, PartShape, list[Occurrence]]]  # (part id, shape, occurrences)
+
+
+def sources_of(commitments) -> list[Source]:
+    """Expects parts and their occurrences prefetched."""
+    return [
+        Source(c, [(p.id, p.shape(), list(p.occurrences.all())) for p in c.parts.all()])
+        for c in commitments
+    ]
+
+
+@dataclass
 class Placed:
     """One phase of one occurrence, inside the range."""
 
     commitment: Commitment
+    part_id: int
     occurrence: Occurrence
     span: Span
 
 
-def expand(commitments, start: date, end: date) -> list[Placed]:
-    """Every phase of every occurrence of `commitments` that falls in the
-    range. Expects parts and their occurrences prefetched."""
+def expand(sources: list[Source], start: date, end: date) -> list[Placed]:
+    """Every phase of every occurrence that falls in the range."""
     placed = []
-    for commitment in commitments:
-        for part in commitment.parts.all():
-            shape = part.shape()
-            for occurrence in part.occurrences.all():
+    for source in sources:
+        for part_id, shape, occurrences in source.parts:
+            for occurrence in occurrences:
                 for span in occurrence.spans(shape):
                     if span.first <= end and span.last >= start:
-                        placed.append(Placed(commitment, occurrence, span))
+                        placed.append(Placed(source.commitment, part_id, occurrence, span))
     return placed
 
 
@@ -163,9 +179,18 @@ class LoadReport:
     placed: list[Placed]
 
 
-def load_for(viewer: Viewer, people: list[Person], start: date, end: date) -> LoadReport:
+def load_for(
+    viewer: Viewer,
+    people: list[Person],
+    start: date,
+    end: date,
+    draft: Optional[Source] = None,
+) -> LoadReport:
     """The people's load over whole weeks covering start to end, with the
-    detail the viewer may see. Totals always count every home."""
+    detail the viewer may see. Totals always count every home.
+
+    With a draft, the load as it would be: the draft stands in for the
+    stored commitment with its id (if any), or is added."""
     start, end = whole_weeks(start, end)
     user_ids = [p.user.id for p in people]
     homes_of = defaultdict(set)
@@ -181,7 +206,12 @@ def load_for(viewer: Viewer, people: list[Person], start: date, end: date) -> Lo
         .prefetch_related("parts__occurrences", "tags")
         .order_by("id")
     )
-    placed = expand(commitments, start, end)
+    if draft is not None and draft.commitment.id is not None:
+        commitments = commitments.exclude(id=draft.commitment.id)
+    sources = sources_of(commitments)
+    if draft is not None:
+        sources.append(draft)
+    placed = expand(sources, start, end)
     by_home = home_days(placed, start, end)
 
     visible = [p for p in placed if viewer.can_see(p.commitment)]
@@ -201,7 +231,9 @@ def load_for(viewer: Viewer, people: list[Person], start: date, end: date) -> Lo
                 days=dict(sorted(days.items())),
                 weeks=weeks(days, normal, start, end),
                 commitment_ids=sorted(
-                    c.id for c in in_range.values() if c.home_id in homes_of[person.user.id]
+                    c.id
+                    for c in in_range.values()
+                    if c.id is not None and c.home_id in homes_of[person.user.id]
                 ),
             )
         )
@@ -209,7 +241,6 @@ def load_for(viewer: Viewer, people: list[Person], start: date, end: date) -> Lo
         start=start,
         end=end,
         people=report,
-        commitments=list(in_range.values()),
+        commitments=[c for c in in_range.values() if c.id is not None],
         placed=visible,
     )
-

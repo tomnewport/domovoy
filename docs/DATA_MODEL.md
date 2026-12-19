@@ -181,8 +181,8 @@ A single block, or a repeating pattern, of a commitment.
 | `repeat` | JSON, nullable | `{every, unit: day \| week, until \| count}`; null means once. At most 500 occurrences over 2 years |
 
 `shapes.py` validates the JSON; `patterns.py` lists the occurrences' dates
-(with `dateutil.rrule`). `sync_occurrences()` brings the stored occurrences in
-line with the pattern, matching them by position.
+(with `dateutil.rrule`). `plans.py` works out what a change to a part does to
+its stored occurrences, and writes it.
 
 ## `capacity.Occurrence`
 

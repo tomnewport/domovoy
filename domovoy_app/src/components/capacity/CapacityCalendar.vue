@@ -10,6 +10,7 @@ import {
   slotViews,
   weekStatus,
   type Bar,
+  type Ghost,
   type SlotView
 } from './utilisation'
 
@@ -17,13 +18,22 @@ import {
 // coloured by utilisation; zoomed in, rows are taller and show the
 // commitments as bars. Emits `extend` as the scroll nears either end, so
 // the parent can add weeks; the view stays put when they arrive.
+//
+// With a `ghost` (a draft being edited), days show the load with the draft
+// in place, its bars are drawn dashed, and days it takes over capacity are
+// outlined.
 const props = defineProps<{
   mondays: string[]
   load: PersonLoad | null
   zoom: 'in' | 'out'
   today: string
+  ghost?: Ghost | null
 }>()
-const emit = defineEmits<{ extend: [where: 'before' | 'after'] }>()
+const emit = defineEmits<{
+  extend: [where: 'before' | 'after']
+  edit: [commitmentId: number]
+  editOccurrence: [target: { commitmentId: number; partId: number; index: number }]
+}>()
 
 const MAX_LANES = 4
 const PHASE_TITLES = { preparation: 'Preparation', main: '', wrap_up: 'Wrap-up' } as const
@@ -37,6 +47,7 @@ interface Item {
   key: string
   name: string
   tentative: boolean
+  ghost: boolean
   start: number // first column, 0 = Monday
   end: number // last column
   segments: { phase: Bar['phase']; start: number; end: number }[]
@@ -51,8 +62,13 @@ const itemsByWeek = computed(() => {
   const first = props.mondays[0]
   const last = props.mondays[props.mondays.length - 1]
   if (!first || !last) return byWeek
-  for (const bar of load.bars.values()) {
-    const commitment = load.commitments.get(bar.commitment_id)
+  const ghost = props.ghost
+  const bars = [...load.bars.values()]
+    .filter((bar) => !ghost || bar.commitment_id !== ghost.commitmentId)
+    .map((bar) => ({ bar, ghost: false }))
+    .concat((ghost?.bars ?? []).map((bar) => ({ bar, ghost: true })))
+  for (const { bar, ghost: isGhost } of bars) {
+    const commitment = isGhost ? undefined : load.commitments.get(bar.commitment_id)
     const lastMonday = iso(startOfWeek(parseISO(bar.last), WEEK))
     for (
       let monday = startOfWeek(parseISO(bar.first), WEEK), m = iso(monday);
@@ -65,11 +81,12 @@ const itemsByWeek = computed(() => {
       const end = bar.last >= sunday ? 6 : weekday(bar.last)
       const items = byWeek.get(m) ?? new Map<string, Item>()
       byWeek.set(m, items)
-      const key = `${bar.commitment_id}:${bar.part_id}:${bar.occurrence_index}`
+      const key = `${isGhost ? 'ghost' : bar.commitment_id}:${bar.part_id}:${bar.occurrence_index}`
       const item = items.get(key) ?? {
         key,
-        name: commitment?.name ?? '',
-        tentative: commitment?.status === 'tentative',
+        name: isGhost ? ghost?.name || 'New commitment' : (commitment?.name ?? ''),
+        tentative: isGhost ? !!ghost?.tentative : commitment?.status === 'tentative',
+        ghost: isGhost,
         start,
         end,
         segments: [],
@@ -97,19 +114,31 @@ function inLanes(items: Item[]): Item[] {
   return items
 }
 
+/** The draft takes a slot over capacity that wasn't. */
+function pushedOver(before: SlotView[], after: SlotView[]): boolean {
+  return after.some(
+    (slot, i) => slot.withTentative === 'critical' && before[i]?.withTentative !== 'critical'
+  )
+}
+
 const rows = computed(() => {
   const load = props.load
+  const ghost = props.ghost
   return props.mondays.map((monday, index) => {
     const start = parseISO(monday)
     const cells = [...Array(7)].map((_, i) => {
       const date = addDays(start, i)
       const day = iso(date)
       const normal = load?.normal[i]
+      const stored = normal ? slotViews(normal, load?.days.get(day)) : []
+      const drafted = ghost && day >= ghost.start && day <= ghost.end
+      const slots = drafted && normal ? slotViews(normal, ghost.days.get(day)) : stored
       return {
         day,
         label: date.getDate() === 1 ? format(date, 'd MMM') : String(date.getDate()),
         today: day === props.today,
-        slots: normal ? slotViews(normal, load?.days.get(day)) : []
+        slots,
+        pushed: !!drafted && pushedOver(stored, slots)
       }
     })
     const firstOfMonth = cells.find((c) => c.day.endsWith('-01'))
@@ -126,7 +155,9 @@ const rows = computed(() => {
       items: items.filter((i) => i.lane < MAX_LANES),
       hidden: items.filter((i) => i.lane >= MAX_LANES).length,
       lanes: showBars.value ? Math.max(lanes, 1) : 0,
-      status: weekStatus(load?.weeks.get(monday))
+      status: weekStatus(
+        (props.ghost?.weeks.has(monday) ? props.ghost.weeks : load?.weeks)?.get(monday)
+      )
     }
   })
 })
@@ -141,7 +172,8 @@ function dayLabel(cell: (typeof rows.value)[number]['cells'][number]): string {
   const date = format(parseISO(cell.day), 'EEEE d MMMM yyyy')
   const loaded = cell.slots.filter((s) => s.confirmed || s.tentative)
   const slots = loaded.length ? loaded.map(slotLabel).join('; ') : 'nothing planned'
-  return `${date}${cell.today ? ', today' : ''}. ${slots}`
+  const pushed = cell.pushed ? ' Over capacity with this change.' : ''
+  return `${date}${cell.today ? ', today' : ''}. ${slots}.${pushed}`
 }
 
 // The day card: on hover, focus or tap. A tap pins it until tapped again.
@@ -179,23 +211,36 @@ const card = computed(() => {
   if (!a || !load) return null
   const date = parseISO(a.day)
   const normal = load.normal[weekday(a.day)]
+  const ghost = props.ghost
+  const drafted = ghost && a.day >= ghost.start && a.day <= ghost.end
   const commitments =
     load.detail === 'full'
       ? [...load.bars.values()]
           .filter((b) => b.first <= a.day && b.last >= a.day)
-          .map((b) => ({
-            key: `${b.commitment_id}:${b.part_id}:${b.occurrence_index}:${b.phase}`,
-            name: load.commitments.get(b.commitment_id)?.name ?? '',
-            home: load.commitments.get(b.commitment_id)?.home_name ?? '',
-            tentative: load.commitments.get(b.commitment_id)?.status === 'tentative',
-            phase: PHASE_TITLES[b.phase]
-          }))
+          .filter((b) => !ghost || b.commitment_id !== ghost.commitmentId)
+          .map((b) => {
+            const commitment = load.commitments.get(b.commitment_id)
+            return {
+              key: `${b.commitment_id}:${b.part_id}:${b.occurrence_index}:${b.phase}`,
+              name: commitment?.name ?? '',
+              home: commitment?.home_name ?? '',
+              tentative: commitment?.status === 'tentative',
+              phase: PHASE_TITLES[b.phase],
+              change: commitment?.can_change
+                ? { commitmentId: b.commitment_id, partId: b.part_id, index: b.occurrence_index }
+                : null
+            }
+          })
       : []
+  const draft = (ghost?.bars ?? []).filter((b) => b.first <= a.day && b.last >= a.day)
   return {
     ...a,
     title: format(date, 'EEEE d MMMM'),
-    slots: normal ? slotViews(normal, load.days.get(a.day)) : [],
-    commitments
+    slots: normal ? slotViews(normal, (drafted ? ghost.days : load.days).get(a.day)) : [],
+    commitments,
+    draft: draft[0]
+      ? [ghost?.name || 'New commitment', PHASE_TITLES[draft[0].phase]].filter(Boolean).join(' · ')
+      : null
   }
 })
 
@@ -274,7 +319,7 @@ const statusColor = (level: string) =>
             type="button"
             class="cal__day"
             :style="{ gridColumn: column + 1 }"
-            :class="{ 'cal__day--today': cell.today }"
+            :class="{ 'cal__day--today': cell.today, 'cal__day--pushed': cell.pushed }"
             :data-day="cell.day"
             :aria-label="dayLabel(cell)"
           >
@@ -292,7 +337,7 @@ const statusColor = (level: string) =>
             v-for="item in row.items"
             :key="item.key"
             class="cal__bar"
-            :class="{ 'cal__bar--tentative': item.tentative }"
+            :class="{ 'cal__bar--tentative': item.tentative, 'cal__bar--ghost': item.ghost }"
             :style="{ gridColumn: `${item.start + 1} / ${item.end + 2}`, gridRow: item.lane + 2 }"
             aria-hidden="true"
           >
@@ -345,13 +390,37 @@ const statusColor = (level: string) =>
               <template v-else>{{ slot.normal ? 'free' : 'not normally available' }}</template>
             </span>
           </div>
+          <div v-if="card.draft" class="text-body-small mt-2">
+            <v-icon icon="mdi-pencil" size="x-small" /> <strong>{{ card.draft }}</strong>
+            <span class="text-medium-emphasis"> · not saved</span>
+          </div>
           <div v-if="card.commitments.length" class="mt-2">
-            <div v-for="c in card.commitments" :key="c.key" class="text-body-small">
-              <strong>{{ c.name }}</strong>
-              <span class="text-medium-emphasis">
-                · {{ c.home }}<template v-if="c.phase"> · {{ c.phase }}</template
-                ><template v-if="c.tentative"> · tentative</template>
+            <div v-for="c in card.commitments" :key="c.key" class="cal__entry text-body-small">
+              <span class="flex-grow-1">
+                <strong>{{ c.name }}</strong>
+                <span class="text-medium-emphasis">
+                  · {{ c.home }}<template v-if="c.phase"> · {{ c.phase }}</template
+                  ><template v-if="c.tentative"> · tentative</template>
+                </span>
               </span>
+              <template v-if="c.change">
+                <v-btn
+                  icon="mdi-calendar-edit"
+                  size="x-small"
+                  variant="text"
+                  :aria-label="`Change this occurrence of ${c.name}`"
+                  title="Change this occurrence"
+                  @click.stop="emit('editOccurrence', c.change)"
+                />
+                <v-btn
+                  icon="mdi-pencil"
+                  size="x-small"
+                  variant="text"
+                  :aria-label="`Edit ${c.name}`"
+                  title="Edit the commitment"
+                  @click.stop="emit('edit', c.change.commitmentId)"
+                />
+              </template>
             </div>
           </div>
           <div v-else-if="load?.detail === 'load'" class="text-body-small text-medium-emphasis mt-2">
@@ -459,6 +528,10 @@ const statusColor = (level: string) =>
   outline: 2px solid rgb(var(--v-theme-primary));
   outline-offset: 1px;
 }
+.cal__day--pushed {
+  outline: 2px dashed #dc3c3d;
+  outline-offset: 1px;
+}
 .cal__date {
   font-size: 0.7rem;
   line-height: 16px;
@@ -499,6 +572,18 @@ const statusColor = (level: string) =>
     rgba(var(--v-theme-primary), 0.6) 0 3px,
     rgba(var(--v-theme-primary), 0.15) 3px 6px
   );
+}
+.cal__bar--ghost {
+  outline: 1px dashed rgb(var(--v-theme-on-background));
+  outline-offset: -1px;
+}
+.cal__bar--ghost .cal__segment {
+  opacity: 0.6;
+}
+.cal__entry {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 .cal__name {
   position: absolute;

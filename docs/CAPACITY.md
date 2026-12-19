@@ -231,9 +231,9 @@ When a part's pattern changes (weekday, interval, start, end):
 
 5. Occurrences that drop off the end are listed for removal. Varied ones need
    confirmation. New occurrences start unvaried.
-6. Past occurrences don't move. If the part already has occurrences before the
-   one being edited, the part is split there: the old part ends, and a new
-   part with the new pattern carries on. Its milestones and their reviews move
+6. Past occurrences don't move. If a repeating part already has occurrences
+   before today, the part is split there: the old part ends, and a new part
+   with the new pattern carries on. A change to the name alone doesn't split. Its milestones and their reviews move
    with their occurrences.
 
 In the API, a part edit with `dry_run` returns this plan, and lists the

@@ -634,8 +634,81 @@ export interface paths {
         delete: operations["domovoy_apps_capacity_api_v1_api_delete_commitment"];
         options?: never;
         head?: never;
-        /** Update Commitment */
+        /**
+         * Update Commitment
+         * @description Change a commitment. With `parts`, each part's occurrences are planned
+         *     first (docs/CAPACITY.md, "Editing patterns"): occurrences that never
+         *     varied follow a changed pattern; varied ones it would move or remove need
+         *     a decision in `decisions`. Without one for each, nothing is saved and the
+         *     answer is 409 with the questions. `dry_run` only plans.
+         */
         patch: operations["domovoy_apps_capacity_api_v1_api_update_commitment"];
+        trace?: never;
+    };
+    "/api/capacity/v1/parts/{part_id}/occurrences/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Occurrence
+         * @description Move one occurrence (`start`), change its length, or cancel it. The
+         *     pattern stays as it is.
+         */
+        patch: operations["domovoy_apps_capacity_api_v1_api_change_occurrence"];
+        trace?: never;
+    };
+    "/api/capacity/v1/homes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Homes
+         * @description The homes you can add commitments to: those you can edit, and the
+         *     single-person homes of anyone sharing read-write with you, with the
+         *     planner on.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_homes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description Each member's load from `start` to `end` without and with a draft: a
+         *     new commitment for `home_id`, or changes to `commitment_id`. Nothing is
+         *     saved. Questions without a decision take their default (keep the
+         *     variation; remove those past the end).
+         */
+        post: operations["domovoy_apps_capacity_api_v1_api_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -1496,6 +1569,8 @@ export interface components {
             status: components["schemas"]["CommitmentStatus"];
             /** Tags */
             tags: string[];
+            /** Can Change */
+            can_change: boolean;
         };
         /** DayLoadSchema */
         DayLoadSchema: {
@@ -1734,6 +1809,87 @@ export interface components {
             wrap_up?: components["schemas"]["Phase"] | null;
             repeat?: components["schemas"]["Repeat"] | null;
         };
+        /** CommitmentEditSchema */
+        CommitmentEditSchema: {
+            /** Applied */
+            applied: boolean;
+            /** Plans */
+            plans: components["schemas"]["PartPlanSchema"][];
+            /** Deleted Parts */
+            deleted_parts: number[];
+            commitment: components["schemas"]["CommitmentSchema"] | null;
+        };
+        /** PartPlanSchema */
+        PartPlanSchema: {
+            /** Part Id */
+            part_id: number | null;
+            /** Name */
+            name: string;
+            /** Split */
+            split: boolean;
+            /** Kept */
+            kept: number;
+            /** Moved */
+            moved: number;
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Questions */
+            questions: components["schemas"]["QuestionSchema"][];
+        };
+        /**
+         * QuestionSchema
+         * @description A varied occurrence the change moves or removes.
+         */
+        QuestionSchema: {
+            /** Part Id */
+            part_id: number;
+            /** Part Name */
+            part_name: string;
+            /** Index */
+            index: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Offset Days */
+            offset_days: number;
+            /** Length Override */
+            length_override: number | null;
+            /** Cancelled */
+            cancelled: boolean;
+            /** Removed */
+            removed: boolean;
+            /** Keep Variation */
+            keep_variation: string | null;
+            /** Keep Date */
+            keep_date: string | null;
+            /** Follow Pattern */
+            follow_pattern: string | null;
+            /** Answered */
+            answered: boolean;
+        };
+        /**
+         * Choice
+         * @enum {string}
+         */
+        Choice: "keep_variation" | "keep_date" | "follow_pattern" | "date" | "remove";
+        /**
+         * DecisionRequest
+         * @description What to do with a varied occurrence a change would move (or, with
+         *     `remove`, confirm removing one that drops off the end).
+         */
+        DecisionRequest: {
+            /** Part Id */
+            part_id: number;
+            /** Index */
+            index: number;
+            choice: components["schemas"]["Choice"];
+            /** Date */
+            date?: string | null;
+        };
         /**
          * UpdateCommitmentRequest
          * @description Only what is given changes. `parts`, if given, is the whole list:
@@ -1749,6 +1905,94 @@ export interface components {
             tags?: string[] | null;
             /** Parts */
             parts?: components["schemas"]["PartRequest"][] | null;
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionRequest"][];
+        };
+        /**
+         * OccurrenceChangeRequest
+         * @description Vary one occurrence from its pattern. Give `length_override` as null
+         *     to go back to the part's length.
+         */
+        OccurrenceChangeRequest: {
+            /** Start */
+            start?: string | null;
+            /** Length Override */
+            length_override?: number | null;
+            /** Cancelled */
+            cancelled?: boolean | null;
+        };
+        /** HomeChoiceSchema */
+        HomeChoiceSchema: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Member Ids */
+            member_ids: number[];
+        };
+        /** PreviewPersonSchema */
+        PreviewPersonSchema: {
+            /** User Id */
+            user_id: number;
+            detail: components["schemas"]["Detail"];
+            /** Before */
+            before: components["schemas"]["DayLoadSchema"][];
+            /** After */
+            after: components["schemas"]["DayLoadSchema"][];
+            /** Weeks Before */
+            weeks_before: components["schemas"]["WeekLoadSchema"][];
+            /** Weeks After */
+            weeks_after: components["schemas"]["WeekLoadSchema"][];
+        };
+        /**
+         * PreviewSchema
+         * @description Each member's load without and with the draft, its bars, and what
+         *     saving it would do to the occurrences. Nothing is saved.
+         */
+        PreviewSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** People */
+            people: components["schemas"]["PreviewPersonSchema"][];
+            /** Bars */
+            bars: components["schemas"]["BarSchema"][];
+            /** Plans */
+            plans: components["schemas"]["PartPlanSchema"][];
+        };
+        /**
+         * PreviewRequest
+         * @description A draft: a new commitment in `home_id`, or changes to
+         *     `commitment_id`, with the decisions made so far.
+         */
+        PreviewRequest: {
+            /** Commitment Id */
+            commitment_id?: number | null;
+            /** Home Id */
+            home_id?: number | null;
+            /** @default confirmed */
+            status: components["schemas"]["CommitmentStatus"];
+            /** Parts */
+            parts: components["schemas"]["PartRequest"][];
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionRequest"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
         };
     };
     responses: never;
@@ -2720,7 +2964,9 @@ export interface operations {
     };
     domovoy_apps_capacity_api_v1_api_update_commitment: {
         parameters: {
-            query?: never;
+            query?: {
+                dry_run?: boolean;
+            };
             header?: never;
             path: {
                 commitment_id: number;
@@ -2739,7 +2985,87 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["CommitmentEditSchema"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentEditSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_change_occurrence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: number;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OccurrenceChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["CommitmentSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_homes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeChoiceSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewSchema"];
                 };
             };
         };

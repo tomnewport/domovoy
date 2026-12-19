@@ -7,6 +7,19 @@ export type CommitmentSummary = components['schemas']['CommitmentSummarySchema']
 export type DayCapacity = components['schemas']['DayCapacity']
 export type Person = components['schemas']['PersonSchema']
 
+/** A draft being edited, as the calendar shows it: the load of the person
+ * shown with the draft in place, from `start` to `end`, and its bars. */
+export interface Ghost {
+  start: string
+  end: string
+  days: Map<string, DayLoad>
+  weeks: Map<string, WeekLoad> // by Monday
+  bars: Bar[]
+  commitmentId: number | null // the commitment it replaces, if any
+  name: string
+  tentative: boolean
+}
+
 export const SLOTS = ['morning', 'afternoon', 'evening'] as const
 export type SlotName = (typeof SLOTS)[number]
 export const SLOT_TITLES: Record<SlotName, string> = {

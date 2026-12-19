@@ -172,21 +172,6 @@ async function save() {
   width: 100%;
   min-width: 0;
 }
-.plain-input {
-  color: rgb(var(--v-theme-on-surface));
-  background: transparent;
-  border: 1px solid rgba(var(--v-border-color), 0.38);
-  border-radius: 4px;
-  padding: 6px 8px;
-  font: inherit;
-}
-.plain-input option {
-  color: initial;
-}
-/* The theme is dark: give the time picker matching controls. */
-:global(.v-theme--dark) .plain-input {
-  color-scheme: dark;
-}
 .week {
   width: 100%;
   border-spacing: 6px;

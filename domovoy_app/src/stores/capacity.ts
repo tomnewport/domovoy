@@ -10,6 +10,9 @@ import type {
   Person,
   WeekLoad
 } from '@/components/capacity/utilisation'
+import type { components } from '@/services/domovoy/schema.d.ts'
+
+type HomeChoice = components['schemas']['HomeChoiceSchema']
 
 export interface PersonLoad {
   userId: number
@@ -59,8 +62,16 @@ export const useCapacityStore = defineStore('capacity', () => {
     }
   }
 
-  /** Adds `start` to `end` (whole weeks) to the loaded weeks. */
-  async function fetchWeeks(userId: number, start: string, end: string): Promise<void> {
+  /**
+   * Adds `start` to `end` (whole weeks) to the loaded weeks. With `replace`,
+   * after a change, bars already loaded in those weeks are dropped first.
+   */
+  async function fetchWeeks(
+    userId: number,
+    start: string,
+    end: string,
+    replace = false
+  ): Promise<void> {
     if (load.value?.userId !== userId) reset(userId)
     loadError.value = null
     loading.value++
@@ -80,7 +91,9 @@ export const useCapacityStore = defineStore('capacity', () => {
       for (const day of person.days) days.set(day.date, day)
       const weeks = new Map(current.weeks)
       for (const week of person.weeks) weeks.set(week.start, week)
-      const bars = new Map(current.bars)
+      const bars = new Map(
+        [...current.bars].filter(([, bar]) => !replace || bar.last < start || bar.first > end)
+      )
       for (const bar of data.bars) bars.set(barKey(bar), bar)
       const commitments = new Map(current.commitments)
       for (const commitment of data.commitments) commitments.set(commitment.id, commitment)
@@ -98,5 +111,22 @@ export const useCapacityStore = defineStore('capacity', () => {
     }
   }
 
-  return { people, peopleError, loadPeople, load, loadError, loading, fetchWeeks }
+  // Homes you can add commitments to.
+  const homes = ref<HomeChoice[] | null>(null)
+  async function loadHomes(): Promise<void> {
+    const { data } = await client.GET('/api/capacity/v1/homes', { headers: getHeaders() })
+    if (data) homes.value = data
+  }
+
+  return {
+    people,
+    peopleError,
+    loadPeople,
+    load,
+    loadError,
+    loading,
+    fetchWeeks,
+    homes,
+    loadHomes
+  }
 })

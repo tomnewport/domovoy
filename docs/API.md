@@ -376,13 +376,48 @@ and 500 occurrences (`422` otherwise).
 
 ### `PATCH /commitments/{id}` — change a commitment
 Body — `UpdateCommitmentRequest`: any of `name`, `description`, `status`,
-`tags`, `parts`. `parts` is the whole list: give a part's `id` to change it,
-leave it out to add one; parts not listed are deleted. A changed pattern keeps
-each occurrence's variation by its position in the series. Allowed where you
-could add one; `403` if you can only see it.
+`tags`, `parts`, `decisions`. `parts` is the whole list: give a part's `id` to
+change it, leave it out to add one; parts not listed are deleted. Allowed
+where you could add one; `403` if you can only see it.
+
+A changed part is planned first (`capacity/plans.py`; [CAPACITY.md](CAPACITY.md),
+"Editing patterns"). Occurrences you never changed one by one follow the new
+pattern. Those you did, if the new pattern moves or removes them, are
+questions: answer each with a `decisions` entry (`part_id`, `index`, `choice`:
+`keep_variation`, `keep_date`, `follow_pattern`, `date` (with `date`), or
+`remove` for one that drops off the end). If a repeating part has occurrences
+before today (in your timezone) and its pattern changes, the past ones stay in
+it and the change goes to a new part from the first future occurrence.
+
+Query param `dry_run` (default `false`) only plans. `200` →
+`CommitmentEditSchema`: `applied`, `plans[]` (per part: `part_id`, `name`,
+`split`, `kept`, `moved`, `added`, `removed` and `questions[]`, each with
+`part_id`, `part_name`, `index`, `start`, the variation, `removed`, where each
+choice would put it and `answered`), `deleted_parts` and `commitment` (`null`
+unless applied). `409` with the same body when a question has no decision;
+nothing is saved.
+
+### `PATCH /parts/{part_id}/occurrences/{index}` — change one occurrence
+Body — `OccurrenceChangeRequest`: any of `start` (moves it; kept as days from
+where the pattern puts it), `length_override` (`null` clears it) and
+`cancelled`. The pattern is unchanged. `404` if you can't see it in full,
+`403` if you can't change it. `200` → `CommitmentSchema`.
 
 ### `DELETE /commitments/{id}` — delete a commitment
 As for `PATCH`.
+
+### `GET /homes` — homes you can add commitments to
+`200` → `list[HomeChoiceSchema]`: `id`, `name`, `member_ids`, for the homes
+with the planner on where you could add one.
+
+### `POST /preview` — what a change would do, without saving it
+Body — `PreviewRequest`: either `commitment_id` (a change to it) or `home_id`
+(a new one), with `status`, `parts`, `decisions` (as for `PATCH`), `start`
+and `end` (as for `GET /load`). `403` where you couldn't save it. `200` →
+`PreviewSchema`: `plans` (as for `PATCH`), `bars` (the draft's; ids `0` for
+what isn't saved yet) and `people[]`, one per member of its home whose
+capacity you can see: `user_id`, `detail`, `before` and `after` (days, as in
+`GET /load`), `weeks_before` and `weeks_after`.
 
 ---
 

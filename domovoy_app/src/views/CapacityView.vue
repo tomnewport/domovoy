@@ -5,7 +5,15 @@ import { addDays, addWeeks, format, startOfWeek } from 'date-fns'
 import AuthWall from '@/components/auth/AuthWall.vue'
 import CapacityCalendar from '@/components/capacity/CapacityCalendar.vue'
 import CapacityWeeks from '@/components/capacity/CapacityWeeks.vue'
-import { FULL_FROM, OVER_FROM, STATUS_COLORS } from '@/components/capacity/utilisation'
+import CommitmentEditor from '@/components/capacity/CommitmentEditor.vue'
+import OccurrenceDialog from '@/components/capacity/OccurrenceDialog.vue'
+import type { Preview } from '@/components/capacity/draft'
+import {
+  FULL_FROM,
+  OVER_FROM,
+  STATUS_COLORS,
+  type Ghost
+} from '@/components/capacity/utilisation'
 import { useCapacityStore } from '@/stores/capacity'
 import { useHomesStore } from '@/stores/homes'
 import { useSessionStore } from '@/stores/session'
@@ -13,10 +21,12 @@ import { readPreference, writePreference } from '@/utils/preferences'
 
 // The capacity planner: whose capacity, and their year as a calendar (or a
 // list of weeks, the default on phones). Weeks are fetched as you scroll.
+// Commitments are added and changed in an editor beside the calendar, which
+// shows the draft on it as you go.
 const capacityStore = useCapacityStore()
 const homesStore = useHomesStore()
 const sessionStore = useSessionStore()
-const { smAndDown } = useDisplay()
+const { smAndDown, mdAndUp } = useDisplay()
 
 const WEEKS_BEFORE = 12
 const WEEKS_AFTER = 56
@@ -46,13 +56,13 @@ const people = computed(() =>
   }))
 )
 
-async function fetchWeeks(from: Date, weeks: number) {
+async function fetchWeeks(from: Date, weeks: number, replace = false) {
   const id = personId.value
   if (id === null) return
   for (let done = 0; done < weeks; done += MAX_FETCH) {
     const start = addWeeks(from, done)
     const end = addDays(addWeeks(start, Math.min(MAX_FETCH, weeks - done)), -1)
-    await capacityStore.fetchWeeks(id, iso(start), iso(end))
+    await capacityStore.fetchWeeks(id, iso(start), iso(end), replace)
   }
 }
 
@@ -82,8 +92,63 @@ watch(personId, (id) => {
 onMounted(async () => {
   await homesStore.ensureLoaded()
   if (!plannerOn.value) return
-  await capacityStore.loadPeople()
+  await Promise.all([capacityStore.loadPeople(), capacityStore.loadHomes()])
   personId.value = sessionStore.session?.id ?? null
+})
+
+/** Fetch the loaded weeks again, after a change. */
+function refresh() {
+  fetchWeeks(first.value, count.value, true)
+}
+
+// Editing: the commitment open in the editor (id null for a new one), its
+// preview, and the occurrence open on its own.
+const editing = ref<{ id: number | null } | null>(null)
+const preview = ref<Preview | null>(null)
+const previewOf = ref({ name: '', tentative: false })
+function showPreview(result: Preview | null, draft: { name: string; tentative: boolean }) {
+  preview.value = result
+  previewOf.value = draft
+}
+const occurrence = ref<{ commitmentId: number; partId: number; index: number } | null>(null)
+const canAdd = computed(() => (capacityStore.homes ?? []).length > 0)
+
+function openEditor(id: number | null) {
+  preview.value = null
+  editing.value = { id }
+}
+function closeEditor() {
+  editing.value = null
+  preview.value = null
+}
+function saved() {
+  closeEditor()
+  refresh()
+}
+
+// Previews cover the weeks in view, up to the three years the API allows.
+const previewRange = computed(() => {
+  const start = mondays.value[0] ?? today
+  const last = iso(addDays(addWeeks(first.value, count.value), -1))
+  const limit = iso(addDays(first.value, 3 * 365))
+  return { start, end: last < limit ? last : limit }
+})
+
+const ghost = computed<Ghost | null>(() => {
+  const result = preview.value
+  if (!editing.value || !result) return null
+  // The draft involves only the members of its home.
+  const person = result.people.find((p) => p.user_id === personId.value)
+  if (!person) return null
+  return {
+    start: result.start,
+    end: result.end,
+    days: new Map(person.after.map((day) => [day.date, day])),
+    weeks: new Map(person.weeks_after.map((week) => [week.start, week])),
+    bars: result.bars,
+    commitmentId: editing.value.id,
+    ...previewOf.value
+  }
 })
 
 const calendar = ref<InstanceType<typeof CapacityCalendar> | null>(null)
@@ -146,6 +211,17 @@ const legend = [
             >
               Today
             </v-btn>
+            <v-btn
+              v-if="canAdd"
+              color="primary"
+              variant="flat"
+              size="small"
+              prepend-icon="mdi-plus"
+              :disabled="editing !== null"
+              @click="openEditor(null)"
+            >
+              Commitment
+            </v-btn>
           </div>
         </template>
       </v-toolbar>
@@ -177,22 +253,64 @@ const legend = [
             <span class="capacity__swatch" :style="item.style"></span>{{ item.label }}
           </span>
         </div>
-        <CapacityCalendar
-          v-if="view === 'calendar'"
-          ref="calendar"
-          class="capacity__calendar"
-          :mondays="mondays"
-          :load="capacityStore.load"
-          :zoom="zoom"
-          :today="today"
-          @extend="extend"
-        />
-        <div v-else class="capacity__weeks">
-          <CapacityWeeks :load="capacityStore.load" :mondays="mondays" :today="today" />
-          <div class="d-flex justify-center pa-2">
-            <v-btn variant="text" @click="extend('after')">More weeks</v-btn>
+        <div class="capacity__main">
+          <CapacityCalendar
+            v-if="view === 'calendar'"
+            ref="calendar"
+            class="capacity__calendar"
+            :mondays="mondays"
+            :load="capacityStore.load"
+            :zoom="zoom"
+            :today="today"
+            :ghost="ghost"
+            @extend="extend"
+            @edit="openEditor"
+            @edit-occurrence="(target) => (occurrence = target)"
+          />
+          <div v-else class="capacity__weeks">
+            <CapacityWeeks :load="capacityStore.load" :mondays="mondays" :today="today" />
+            <div class="d-flex justify-center pa-2">
+              <v-btn variant="text" @click="extend('after')">More weeks</v-btn>
+            </div>
           </div>
+          <aside v-if="editing && mdAndUp" class="capacity__editor" aria-label="Commitment">
+            <CommitmentEditor
+              :key="editing.id ?? 'new'"
+              :commitment-id="editing.id"
+              :start="previewRange.start"
+              :end="previewRange.end"
+              :default-date="today"
+              @preview="showPreview"
+              @saved="saved"
+              @close="closeEditor"
+            />
+          </aside>
         </div>
+        <v-dialog
+          v-if="editing && !mdAndUp"
+          :model-value="true"
+          fullscreen
+          @update:model-value="closeEditor"
+        >
+          <v-card>
+            <CommitmentEditor
+              :key="editing.id ?? 'new'"
+              :commitment-id="editing.id"
+              :start="previewRange.start"
+              :end="previewRange.end"
+              :default-date="today"
+              @preview="showPreview"
+              @saved="saved"
+              @close="closeEditor"
+            />
+          </v-card>
+        </v-dialog>
+        <OccurrenceDialog
+          v-if="occurrence"
+          :target="occurrence"
+          @saved="occurrence = null; refresh()"
+          @close="occurrence = null"
+        />
       </template>
     </div>
   </AuthWall>
@@ -226,20 +344,29 @@ const legend = [
   height: 10px;
   border-radius: 2px;
 }
-.capacity__calendar {
+.capacity__main {
   flex: 1;
   min-height: 0;
+  display: flex;
+}
+.capacity__calendar {
+  flex: 1;
+  min-width: 0;
   padding: 0 16px 16px 8px;
   max-width: 1200px;
-  width: 100%;
   margin: 0 auto;
 }
 .capacity__weeks {
   flex: 1;
-  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   max-width: 900px;
-  width: 100%;
   margin: 0 auto;
+}
+.capacity__editor {
+  width: 400px;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgb(var(--v-theme-surface));
 }
 </style>

@@ -45,7 +45,7 @@ The API layer lives in `src/services/domovoy/`:
 | `homes.ts` | The user's homes and memberships. |
 | `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
-| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), and one person's `load` over the weeks fetched so far (`fetchWeeks` adds more). |
+| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), and the `homes` you can add commitments to. |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
 
@@ -132,6 +132,12 @@ Grouped by domain:
   slots and commitments on hover, focus or tap. `CapacityWeeks` lists the
   weekly figures (the default on phones). `utilisation.ts` holds the
   thresholds, the status colours and the words for each level.
+  `CommitmentEditor` (beside the calendar; full screen on phones) edits a
+  commitment as a draft (`draft.ts`), previews it as you type and passes the
+  result up, which the calendar shows as a `ghost`: dashed bars, and days the
+  change pushes over capacity outlined. A save the API answers with questions
+  opens `VariationPrompt`. `OccurrenceDialog` moves, shortens or cancels one
+  occurrence. `SlotLoadInput` sets a phase's load per slot.
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id
