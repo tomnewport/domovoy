@@ -14,6 +14,7 @@ from domovoy.apps.capacity.models import (
 from domovoy.apps.capacity.patterns import nominal_dates
 from domovoy.apps.capacity.plans import Choice
 from domovoy.apps.capacity.shapes import Phase, Repeat
+from domovoy.apps.capacity.totals import Group
 from domovoy.apps.dmv_home.models import CapacitySharing
 from domovoy.apps.dmv_user.api.v1.schemas import UserSchema
 from domovoy.apps.dmv_user.day_slots import DayCapacity
@@ -342,3 +343,21 @@ class PreviewSchema(Schema):
 class ReviewRequest(Schema):
     review: MilestoneReview
     notes: Description = ""
+
+
+class TotalRowSchema(Schema):
+    tag: Optional[str]  # null for untagged work
+    phase: PhaseName
+    confirmed: list[float]  # hours per period
+    tentative: list[float]  # tentative work only
+
+
+class TotalsSchema(Schema):
+    start: date  # widened to whole periods
+    end: date
+    group: Group
+    periods: list[date]  # the first day of each
+    rows: list[TotalRowSchema]  # by tag, then phase
+    # All work, each commitment once (tag rows can add up to more).
+    confirmed: list[float]
+    tentative: list[float]

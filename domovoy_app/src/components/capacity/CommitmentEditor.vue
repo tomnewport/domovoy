@@ -49,8 +49,10 @@ const emit = defineEmits<{
 const capacityStore = useCapacityStore()
 const draft = ref<CommitmentDraft | null>(null)
 const loadError = ref<string | null>(null)
+const tagSuggestions = ref<string[]>([])
 
 onMounted(async () => {
+  capacityStore.fetchTags().then((tags) => (tagSuggestions.value = tags))
   if (commitmentId === null) {
     await capacityStore.loadHomes()
     const homes = capacityStore.homes ?? []
@@ -303,6 +305,7 @@ function setRepeat(part: CommitmentDraft['parts'][number], unit: 'day' | 'week' 
         />
         <v-combobox
           v-model="draft.tags"
+          :items="tagSuggestions"
           label="Tags"
           multiple
           chips

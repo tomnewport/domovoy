@@ -578,7 +578,9 @@ export interface paths {
         /**
          * Get Load
          * @description Load per day and slot, and weekly utilisation, for `people` (by
-         *     default, you) from `start` to `end`, widened to whole weeks.
+         *     default, you) from `start` to `end`, widened to whole weeks. With `tag`,
+         *     only work with that tag, and only for people who share more than their
+         *     load.
          *
          *     Totals always count every home a person belongs to. Commitments and their
          *     bars are included only where you may see them in full.
@@ -749,6 +751,49 @@ export interface paths {
          *     `pending` takes a review back.
          */
         post: operations["domovoy_apps_capacity_api_v1_api_review_milestone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Totals
+         * @description Hours by tag and phase, per period, from `start` to `end` widened to
+         *     whole periods, for `person` (by default, you) across all their homes.
+         *     Only for people who share more than their load.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tags
+         * @description The tags in the homes of `person` (by default, you), one spelling
+         *     each. Only for people who share more than their load.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_tags"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2141,6 +2186,43 @@ export interface components {
              */
             notes: string;
         };
+        /**
+         * Group
+         * @enum {string}
+         */
+        Group: "week" | "month" | "quarter" | "year";
+        /** TotalRowSchema */
+        TotalRowSchema: {
+            /** Tag */
+            tag: string | null;
+            phase: components["schemas"]["PhaseName"];
+            /** Confirmed */
+            confirmed: number[];
+            /** Tentative */
+            tentative: number[];
+        };
+        /** TotalsSchema */
+        TotalsSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            group: components["schemas"]["Group"];
+            /** Periods */
+            periods: string[];
+            /** Rows */
+            rows: components["schemas"]["TotalRowSchema"][];
+            /** Confirmed */
+            confirmed: number[];
+            /** Tentative */
+            tentative: number[];
+        };
     };
     responses: never;
     parameters: never;
@@ -3002,6 +3084,7 @@ export interface operations {
                 start: string;
                 end: string;
                 people?: number[] | null;
+                tag?: string | null;
             };
             header?: never;
             path?: never;
@@ -3262,6 +3345,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MilestoneSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_totals: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                person?: number | null;
+                group?: "week" | "month" | "quarter" | "year";
+                tag?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotalsSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_tags: {
+        parameters: {
+            query?: {
+                person?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

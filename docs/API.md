@@ -335,9 +335,10 @@ shown in full.
 you share).
 
 ### `GET /load` — load per day and slot
-Query params `start`, `end` (dates; widened to whole weeks, at most 3 years)
-and `people` (repeatable user ids; default yourself). `404` for anyone you
-can't see. `200` → `LoadSchema`:
+Query params `start`, `end` (dates; widened to whole weeks, at most 3 years),
+`people` (repeatable user ids; default yourself) and `tag` (only work with
+that tag, whatever the case; `403` for anyone who shares their load only).
+`404` for anyone you can't see. `200` → `LoadSchema`:
 - `people[]`: `user_id`, `detail`, `normal_capacity` (Monday first),
   `days` (only days with load: `confirmed` and `tentative` % per slot,
   added up over every commitment in every home the person belongs to, whether
@@ -429,6 +430,23 @@ in full that involve the person. Each has `id`, `commitment_id`,
 Body — `ReviewRequest`: `review` (`on_track`, `needs_change`, or `pending` to
 take a review back) and `notes`. Anyone who can change the commitment can
 review it: `403` otherwise, `404` if you can't see it. `200` → `MilestoneSchema`.
+
+### `GET /totals` — hours by tag and phase
+Query params `start`, `end` (widened to whole periods, at most 3 years),
+`person` (default yourself), `group` (`week`, `month` (default), `quarter` or
+`year`) and `tag`. `403` for someone who shares their load only. `200` →
+`TotalsSchema`: `start`, `end`, `group`, `periods` (the first day of each),
+`rows[]` (`tag`, `null` for untagged work; `phase`; `confirmed` and
+`tentative` hours per period) and `confirmed` and `tentative` for all work.
+
+Hours are each slot's load times its length, from the person's slot times,
+over all their homes. Tags with the same name are one tag across homes. A
+commitment with several tags counts under each, so the rows can add up to
+more than all work, which counts it once.
+
+### `GET /tags` — tag names
+Query param `person` (default yourself). The tags in their homes, one
+spelling each, by name. `403` for someone who shares their load only.
 
 ### `GET /homes` — homes you can add commitments to
 `200` → `list[HomeChoiceSchema]`: `id`, `name`, `member_ids`, for the homes

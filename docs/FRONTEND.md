@@ -45,7 +45,7 @@ The API layer lives in `src/services/domovoy/`:
 | `homes.ts` | The user's homes and memberships. |
 | `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
-| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), the `homes` you can add commitments to, and the milestones to review (`reviews`, `review`). |
+| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), the `homes` you can add commitments to, the milestones to review (`reviews`, `review`), and tag names (`fetchTags`). The load can be narrowed to one tag. |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
 
@@ -142,7 +142,10 @@ Grouped by domain:
   `MilestoneReviews` lists milestones to review (overdue, then the next two
   weeks) beside the calendar, or above the weeks on phones; *needs change*
   takes a note and can open the editor at the part. Milestones are flagged on
-  the calendar's days, with their status in the day card.
+  the calendar's days, with their status in the day card. `CapacityTotals`
+  is the third view: hours by tag and phase per week, month, quarter or year
+  over the weeks loaded. A tag picker narrows the calendar, weeks and totals
+  to one type of work (for people who share more than their load).
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id

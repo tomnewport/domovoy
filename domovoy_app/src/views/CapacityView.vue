@@ -4,6 +4,7 @@ import { useDisplay } from 'vuetify'
 import { addDays, addWeeks, format, startOfWeek } from 'date-fns'
 import AuthWall from '@/components/auth/AuthWall.vue'
 import CapacityCalendar from '@/components/capacity/CapacityCalendar.vue'
+import CapacityTotals from '@/components/capacity/CapacityTotals.vue'
 import CapacityWeeks from '@/components/capacity/CapacityWeeks.vue'
 import CommitmentEditor from '@/components/capacity/CommitmentEditor.vue'
 import MilestoneReviews from '@/components/capacity/MilestoneReviews.vue'
@@ -21,7 +22,8 @@ import { useSessionStore } from '@/stores/session'
 import { readPreference, writePreference } from '@/utils/preferences'
 
 // The capacity planner: whose capacity, and their year as a calendar (or a
-// list of weeks, the default on phones). Weeks are fetched as you scroll.
+// list of weeks, the default on phones, or hours by tag). Weeks are fetched
+// as you scroll. A tag narrows it all to one type of work.
 // Commitments are added and changed in an editor beside the calendar, which
 // shows the draft on it as you go. Otherwise, milestones to review are beside
 // it (above the weeks on phones).
@@ -46,10 +48,16 @@ const mondays = computed(() =>
 
 const zoom = ref(readPreference('capacity-zoom', ['out', 'in'] as const, 'out'))
 watch(zoom, (value) => writePreference('capacity-zoom', value))
-const view = ref<'calendar' | 'weeks'>(smAndDown.value ? 'weeks' : 'calendar')
+const view = ref<'calendar' | 'weeks' | 'totals'>(smAndDown.value ? 'weeks' : 'calendar')
 
 const plannerOn = computed(() => (homesStore.homes ?? []).some((h) => h.capacity_enabled))
 const personId = ref<number | null>(null)
+const person = computed(() => capacityStore.people?.find((p) => p.user.id === personId.value))
+// Tags, to narrow the view to one type of work: only for people who share
+// what their time goes on.
+const tag = ref<string | null>(null)
+const tags = ref<string[]>([])
+const inFull = computed(() => person.value?.detail === 'full')
 const people = computed(() =>
   (capacityStore.people ?? []).map((p) => ({
     value: p.user.id,
@@ -64,7 +72,7 @@ async function fetchWeeks(from: Date, weeks: number, replace = false) {
   for (let done = 0; done < weeks; done += MAX_FETCH) {
     const start = addWeeks(from, done)
     const end = addDays(addWeeks(start, Math.min(MAX_FETCH, weeks - done)), -1)
-    await capacityStore.fetchWeeks(id, iso(start), iso(end), replace)
+    await capacityStore.fetchWeeks(id, iso(start), iso(end), replace, tag.value)
   }
 }
 
@@ -87,8 +95,19 @@ async function extend(where: 'before' | 'after') {
   }
 }
 
-watch(personId, (id) => {
-  if (id !== null) fetchWeeks(first.value, count.value)
+watch(personId, async (id) => {
+  tags.value = []
+  if (tag.value !== null) tag.value = null // fetches the weeks
+  else if (id !== null) fetchWeeks(first.value, count.value)
+  if (id !== null && inFull.value) tags.value = await capacityStore.fetchTags(id)
+})
+watch(tag, () => fetchWeeks(first.value, count.value))
+// Previews and totals cover the weeks loaded, up to the three years the API allows.
+const loadedRange = computed(() => {
+  const start = mondays.value[0] ?? today
+  const last = iso(addDays(addWeeks(first.value, count.value), -1))
+  const limit = iso(addDays(first.value, 3 * 365))
+  return { start, end: last < limit ? last : limit }
 })
 
 onMounted(async () => {
@@ -133,13 +152,6 @@ function saved() {
   refresh()
 }
 
-// Previews cover the weeks in view, up to the three years the API allows.
-const previewRange = computed(() => {
-  const start = mondays.value[0] ?? today
-  const last = iso(addDays(addWeeks(first.value, count.value), -1))
-  const limit = iso(addDays(first.value, 3 * 365))
-  return { start, end: last < limit ? last : limit }
-})
 
 const ghost = computed<Ghost | null>(() => {
   const result = preview.value
@@ -198,7 +210,22 @@ const legend = [
             <v-btn-toggle v-model="view" mandatory density="compact" variant="outlined" divided>
               <v-btn value="calendar" icon="mdi-calendar-month" aria-label="Calendar" />
               <v-btn value="weeks" icon="mdi-table" aria-label="Weeks as a table" />
+              <v-btn value="totals" icon="mdi-sigma" aria-label="Hours by tag" />
             </v-btn-toggle>
+            <v-select
+              v-if="inFull && tags.length"
+              v-model="tag"
+              :items="tags"
+              label="Work"
+              placeholder="All work"
+              persistent-placeholder
+              clearable
+              density="compact"
+              variant="solo-filled"
+              flat
+              hide-details
+              class="capacity__tag"
+            />
             <v-btn-toggle
               v-if="view === 'calendar'"
               v-model="zoom"
@@ -274,6 +301,19 @@ const legend = [
             @edit="(id) => openEditor(id)"
             @edit-occurrence="(target) => (occurrence = target)"
           />
+          <CapacityTotals
+            v-else-if="view === 'totals' && personId !== null && inFull"
+            class="capacity__weeks"
+            :person-id="personId"
+            :start="loadedRange.start"
+            :end="loadedRange.end"
+            :tag="tag"
+            :me="!!person?.me"
+          />
+          <div v-else-if="view === 'totals'" class="capacity__weeks pa-6 text-body-medium text-medium-emphasis">
+            {{ person?.user.name_short }} shares how busy they are, not what with, so there are no
+            totals by tag.
+          </div>
           <div v-else class="capacity__weeks">
             <MilestoneReviews
               v-if="!mdAndUp && personId !== null"
@@ -290,8 +330,8 @@ const legend = [
             <CommitmentEditor
               :key="editing.id ?? 'new'"
               :commitment-id="editing.id"
-              :start="previewRange.start"
-              :end="previewRange.end"
+              :start="loadedRange.start"
+              :end="loadedRange.end"
               :default-date="today"
               :focus-part-id="editing.partId"
               @preview="showPreview"
@@ -318,8 +358,8 @@ const legend = [
             <CommitmentEditor
               :key="editing.id ?? 'new'"
               :commitment-id="editing.id"
-              :start="previewRange.start"
-              :end="previewRange.end"
+              :start="loadedRange.start"
+              :end="loadedRange.end"
               :default-date="today"
               :focus-part-id="editing.partId"
               @preview="showPreview"
@@ -347,6 +387,10 @@ const legend = [
 .capacity__person {
   max-width: 260px;
   min-width: 180px;
+}
+.capacity__tag {
+  max-width: 200px;
+  min-width: 140px;
 }
 .capacity__legend {
   display: flex;

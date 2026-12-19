@@ -87,6 +87,9 @@ Stand-alone: nothing here touches jobs or holidays. See
   the ones changed one by one that would move, and splits a series with past
   occurrences; `apply` writes the plan, moving occurrence rows rather than
   recreating them.
+- **`totals.py`** — hours by tag and phase per week, month, quarter or year:
+  load times the slot's length (from the person's `slot_times`), with tags
+  merged by name across the person's homes.
 - **`milestones.py`** — `sync_milestones` brings a commitment's milestones in
   line with its definitions and occurrences after any change, matching rows
   (by occurrence, or the single one) so reviews are kept. When a part is

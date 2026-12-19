@@ -12,7 +12,7 @@ from django.http import HttpRequest
 from ninja import Query, Router
 from ninja.errors import HttpError
 
-from domovoy.apps.capacity.access import Viewer
+from domovoy.apps.capacity.access import Detail, Viewer
 from domovoy.apps.capacity.api.v1.schemas import (
     CommitmentEditSchema,
     CommitmentSchema,
@@ -28,6 +28,7 @@ from domovoy.apps.capacity.api.v1.schemas import (
     PreviewRequest,
     PreviewSchema,
     ReviewRequest,
+    TotalsSchema,
     UpdateCommitmentRequest,
 )
 from domovoy.apps.capacity.load import MAX_RANGE_DAYS, Source, load_for
@@ -42,6 +43,7 @@ from domovoy.apps.capacity.models import (
     Tag,
 )
 from domovoy.apps.capacity.plans import Choice, Decision, PartChange, PartPlan, apply, plan_part
+from domovoy.apps.capacity.totals import Group, tags_of, totals_for
 from domovoy.apps.dmv_home.models import Home
 from domovoy.apps.dmv_user.day_slots import SLOTS
 from domovoy.security.session_key import SessionHeader
@@ -103,17 +105,26 @@ def check_range(start: date, end: date):
 
 @capacity_v1_router.get("load", response={200: LoadSchema})
 def get_load(
-    request: HttpRequest, start: date, end: date, people: Optional[list[int]] = Query(None)
+    request: HttpRequest,
+    start: date,
+    end: date,
+    people: Optional[list[int]] = Query(None),
+    tag: Optional[str] = None,
 ):
     """Load per day and slot, and weekly utilisation, for `people` (by
-    default, you) from `start` to `end`, widened to whole weeks.
+    default, you) from `start` to `end`, widened to whole weeks. With `tag`,
+    only work with that tag, and only for people who share more than their
+    load.
 
     Totals always count every home a person belongs to. Commitments and their
     bars are included only where you may see them in full."""
     check_range(start, end)
     viewer = Viewer(request.user)
     persons = [viewer.person(user_id) for user_id in dict.fromkeys(people or [request.user.id])]
-    report = load_for(viewer, persons, start, end)
+    if tag:
+        for person in persons:
+            in_full(person)
+    report = load_for(viewer, persons, start, end, tag=tag)
     return {
         "start": report.start,
         "end": report.end,
@@ -142,7 +153,7 @@ def get_load(
         ],
         "bars": bars_out(report.placed),
         "milestones": milestones_out(
-            milestones_of(viewer, [p.user.id for p in persons]).filter(
+            milestones_of(viewer, [p.user.id for p in persons], tag=tag).filter(
                 due_date__range=(report.start, report.end)
             ),
             viewer,
@@ -150,12 +161,23 @@ def get_load(
     }
 
 
-def milestones_of(viewer: Viewer, user_ids: Optional[list[int]] = None):
+def in_full(person):
+    """403 unless the viewer may see what the person's time goes on."""
+    if person.detail != Detail.FULL:
+        raise HttpError(403, f"{person.user.name_short} shares how busy they are, not what with")
+    return person
+
+
+def milestones_of(
+    viewer: Viewer, user_ids: Optional[list[int]] = None, tag: Optional[str] = None
+):
     """The milestones of the commitments the viewer can see in full (that
-    involve any of these people)."""
+    involve any of these people, and have this tag)."""
     commitments = viewer.visible_commitments()
     if user_ids is not None:
         commitments = commitments.filter(home__memberships__user_id__in=user_ids)
+    if tag:
+        commitments = commitments.filter(tags__name__iexact=tag)
     return Milestone.objects.filter(definition__commitment__in=commitments).select_related(
         "definition__commitment__home", "definition__part", "occurrence", "reviewed_by"
     )
@@ -624,3 +646,30 @@ def review_milestone(request: HttpRequest, milestone_id: int, body: ReviewReques
     milestone.reviewed_at = None if pending else timezone.now()
     milestone.save()
     return milestones_out([milestone], viewer)[0]
+
+
+@capacity_v1_router.get("totals", response={200: TotalsSchema})
+def get_totals(
+    request: HttpRequest,
+    start: date,
+    end: date,
+    person: Optional[int] = None,
+    group: Group = Group.MONTH,
+    tag: Optional[str] = None,
+):
+    """Hours by tag and phase, per period, from `start` to `end` widened to
+    whole periods, for `person` (by default, you) across all their homes.
+    Only for people who share more than their load."""
+    check_range(start, end)
+    viewer = Viewer(request.user)
+    target = in_full(viewer.person(person if person is not None else request.user.id))
+    return totals_for(target.user, start, end, group, tag=tag)
+
+
+@capacity_v1_router.get("tags", response={200: list[str]})
+def list_tags(request: HttpRequest, person: Optional[int] = None):
+    """The tags in the homes of `person` (by default, you), one spelling
+    each. Only for people who share more than their load."""
+    viewer = Viewer(request.user)
+    target = in_full(viewer.person(person if person is not None else request.user.id))
+    return tags_of(target.user)

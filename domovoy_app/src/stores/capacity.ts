@@ -18,6 +18,7 @@ type HomeChoice = components['schemas']['HomeChoiceSchema']
 
 export interface PersonLoad {
   userId: number
+  tag: string | null // only work with this tag
   detail: Person['detail']
   normal: DayCapacity[]
   days: Map<string, DayLoad>
@@ -52,10 +53,11 @@ export const useCapacityStore = defineStore('capacity', () => {
   const loadError = ref<string | null>(null)
   const loading = ref(0)
 
-  /** Starts over for another person. */
-  function reset(userId: number) {
+  /** Starts over for another person, or another tag. */
+  function reset(userId: number, tag: string | null) {
     load.value = {
       userId,
+      tag,
       detail: 'full',
       normal: [],
       days: new Map(),
@@ -69,23 +71,25 @@ export const useCapacityStore = defineStore('capacity', () => {
   /**
    * Adds `start` to `end` (whole weeks) to the loaded weeks. With `replace`,
    * after a change, bars already loaded in those weeks are dropped first.
+   * With `tag`, only work with that tag.
    */
   async function fetchWeeks(
     userId: number,
     start: string,
     end: string,
-    replace = false
+    replace = false,
+    tag: string | null = null
   ): Promise<void> {
-    if (load.value?.userId !== userId) reset(userId)
+    if (load.value?.userId !== userId || load.value.tag !== tag) reset(userId, tag)
     loadError.value = null
     loading.value++
     try {
       const { data, error } = await client.GET('/api/capacity/v1/load', {
-        params: { query: { start, end, people: [userId] } },
+        params: { query: { start, end, people: [userId], ...(tag ? { tag } : {}) } },
         headers: getHeaders()
       })
       const current = load.value
-      if (!current || current.userId !== userId) return // switched meanwhile
+      if (!current || current.userId !== userId || current.tag !== tag) return // switched meanwhile
       const person = data?.people[0]
       if (!data || !person) {
         loadError.value = apiErrorMessage(error, 'Could not load capacity')
@@ -109,6 +113,7 @@ export const useCapacityStore = defineStore('capacity', () => {
       for (const milestone of data.milestones) milestones.set(milestone.id, milestone)
       load.value = {
         userId,
+        tag,
         detail: person.detail,
         normal: person.normal_capacity,
         days,
@@ -160,6 +165,15 @@ export const useCapacityStore = defineStore('capacity', () => {
     return null
   }
 
+  /** The tags in someone's homes (by default, yours). */
+  async function fetchTags(userId?: number): Promise<string[]> {
+    const { data } = await client.GET('/api/capacity/v1/tags', {
+      params: { query: userId === undefined ? {} : { person: userId } },
+      headers: getHeaders()
+    })
+    return data ?? []
+  }
+
   // Homes you can add commitments to.
   const homes = ref<HomeChoice[] | null>(null)
   async function loadHomes(): Promise<void> {
@@ -177,6 +191,7 @@ export const useCapacityStore = defineStore('capacity', () => {
     fetchWeeks,
     homes,
     loadHomes,
+    fetchTags,
     reviews,
     reviewsError,
     loadReviews,

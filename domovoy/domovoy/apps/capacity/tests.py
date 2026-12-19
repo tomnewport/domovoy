@@ -1035,6 +1035,128 @@ class MilestoneTests(PlannerTestCase):
         self.assertEqual(as_bob["milestones"], [])  # load only
 
 
+class TotalsTests(PlannerTestCase):
+    """Hours by tag and phase (docs/CAPACITY.md, "Interface")."""
+
+    def totals(self, client=None, **query):
+        query = {"start": "2027-01-01", "end": "2027-12-31", **query}
+        params = "&".join(f"{key}={value}" for key, value in query.items())
+        response = (client or self.as_alice).get(f"/api/capacity/v1/totals?{params}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    @staticmethod
+    def rows(totals, period):
+        """{(tag, phase): (confirmed, tentative)} in one period, where there's any."""
+        i = totals["periods"].index(period)
+        return {
+            (r["tag"], r["phase"]): (r["confirmed"][i], r["tentative"][i])
+            for r in totals["rows"]
+            if r["confirmed"][i] or r["tentative"][i]
+        }
+
+    def test_hours_by_tag_and_phase(self):
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"])
+        totals = self.totals()
+        self.assertEqual(totals["periods"][:3], ["2027-01-01", "2027-02-01", "2027-03-01"])
+        # Default slots are 5 hours. Preparation: 14 days at half of every slot.
+        self.assertEqual(self.rows(totals, "2027-02-01"), {("legal", "preparation"): (105.0, 0)})
+        # The trial: 10 weekdays at 5 + 5 + 2.5 hours; wrap-up, 2 days at 75%.
+        self.assertEqual(
+            self.rows(totals, "2027-03-01"),
+            {("legal", "main"): (125.0, 0), ("legal", "wrap_up"): (22.5, 0)},
+        )
+        self.assertEqual(totals["confirmed"][2], 147.5)
+
+    def test_hours_follow_the_persons_slot_times(self):
+        self.alice.slot_times = {
+            "morning": {"start": "09:00", "end": "12:00"},
+            "afternoon": {"start": "13:00", "end": "18:00"},
+            "evening": {"start": "18:00", "end": "23:00"},
+        }
+        self.alice.save()
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"])
+        rows = self.rows(self.totals(), "2027-03-01")
+        self.assertEqual(rows[("legal", "main")], (105.0, 0))  # 10 days at 3 + 5 + 2.5 hours
+
+    def test_tags_merge_across_homes_and_untagged_work_has_a_row(self):
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"])
+        self.create(
+            self.as_alice,
+            self.band,
+            [{"name": "Advice", "start_date": "2027-03-01", "main": phase(1, 100, 0, 0)}],
+            name="Advice",
+            tags=["Legal", "music"],
+            status="tentative",
+        )
+        self.create(self.as_alice, self.flat, HOLIDAY, name="Holiday")
+        totals = self.totals()
+        march = self.rows(totals, "2027-03-01")
+        self.assertEqual(march[("Legal", "main")], (125.0, 5.0))  # both homes' "legal"
+        self.assertEqual(march[("music", "main")], (0, 5.0))
+        july = self.rows(totals, "2027-07-01")
+        self.assertEqual(
+            july,
+            {(None, "preparation"): (7.5, 0), (None, "main"): (105.0, 0), (None, "wrap_up"): (7.5, 0)},
+        )
+        # The total counts the advice once, though it has two tags.
+        i = totals["periods"].index("2027-03-01")
+        self.assertEqual((totals["confirmed"][i], totals["tentative"][i]), (147.5, 5.0))
+        self.assertEqual(self.as_alice.get("/api/capacity/v1/tags").json(), ["Legal", "music"])
+
+        only = self.totals(tag="LEGAL")
+        self.assertEqual({r["tag"] for r in only["rows"]}, {"Legal", "music"})
+        self.assertEqual(only["confirmed"][only["periods"].index("2027-07-01")], 0)
+
+    def test_periods(self):
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial")
+        weeks = self.totals(start="2027-03-03", end="2027-03-10", group="week")
+        self.assertEqual((weeks["start"], weeks["end"]), ("2027-03-01", "2027-03-14"))
+        self.assertEqual(weeks["periods"], ["2027-03-01", "2027-03-08"])
+        self.assertEqual(weeks["confirmed"], [62.5, 62.5])
+        quarters = self.totals(group="quarter")
+        self.assertEqual(quarters["periods"], ["2027-01-01", "2027-04-01", "2027-07-01", "2027-10-01"])
+        self.assertEqual(quarters["confirmed"], [252.5, 0, 0, 0])
+        years = self.totals(start="2026-12-31", end="2027-01-01", group="year")
+        self.assertEqual(
+            (years["start"], years["end"], years["periods"]),
+            ("2026-01-01", "2027-12-31", ["2026-01-01", "2027-01-01"]),
+        )
+
+    def test_only_for_those_who_share_more_than_their_load(self):
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"])
+        url = f"/api/capacity/v1/totals?start=2027-01-01&end=2027-12-31&person={self.alice.id}"
+        self.assertEqual(self.as_bob.get(url).status_code, 403)
+        self.assertEqual(self.as_bob.get(f"/api/capacity/v1/tags?person={self.alice.id}").status_code, 403)
+        load = f"/api/capacity/v1/load?start=2027-03-01&end=2027-03-07&people={self.alice.id}"
+        self.assertEqual(self.as_bob.get(f"{load}&tag=legal").status_code, 403)
+        self.assertEqual(self.as_bob.get(load).status_code, 200)
+
+        self.share(CapacitySharing.READ)
+        totals = self.totals(self.as_bob, person=self.alice.id)
+        self.assertEqual(self.rows(totals, "2027-03-01")[("legal", "main")], (125.0, 0))
+
+    def test_load_by_tag(self):
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"])
+        self.create(self.as_alice, self.flat, HOLIDAY, name="Holiday")
+        legal = self.as_alice.get(
+            "/api/capacity/v1/load?start=2027-01-01&end=2027-12-31&tag=Legal"
+        ).json()
+        days = self.days(legal["people"][0])
+        self.assertIn("2027-03-01", days)
+        self.assertNotIn("2027-07-12", days)
+        self.assertEqual([c["name"] for c in legal["commitments"]], ["Trial"])
+
+    def test_load_by_tag_lists_only_its_milestones(self):
+        passports = {"name": "Passports", "anchor": "occurrence_start", "offset_days": -1, "part": 0}
+        self.create(self.as_alice, self.secret, TRIAL, name="Trial", tags=["legal"], milestones=TRIAL_MILESTONES)
+        self.create(self.as_alice, self.flat, HOLIDAY, name="Holiday", milestones=[passports])
+        url = "/api/capacity/v1/load?start=2027-01-01&end=2027-12-31"
+        self.assertEqual(len(self.as_alice.get(url).json()["milestones"]), 3)
+        legal = self.as_alice.get(f"{url}&tag=legal").json()["milestones"]
+        self.assertEqual([m["name"] for m in legal], ["Preparation check", "Preparation done"])
+
+
 class PatternTests(SimpleTestCase):
     def test_once(self):
         self.assertEqual(nominal_dates(date(2027, 1, 1), None), [date(2027, 1, 1)])

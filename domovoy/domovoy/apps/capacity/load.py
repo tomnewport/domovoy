@@ -185,12 +185,14 @@ def load_for(
     start: date,
     end: date,
     draft: Optional[Source] = None,
+    tag: Optional[str] = None,
 ) -> LoadReport:
     """The people's load over whole weeks covering start to end, with the
     detail the viewer may see. Totals always count every home.
 
     With a draft, the load as it would be: the draft stands in for the
-    stored commitment with its id (if any), or is added."""
+    stored commitment with its id (if any), or is added. With a tag, only
+    the commitments with that tag (whatever the case) count."""
     start, end = whole_weeks(start, end)
     user_ids = [p.user.id for p in people]
     homes_of = defaultdict(set)
@@ -206,6 +208,10 @@ def load_for(
         .prefetch_related("parts__occurrences", "tags")
         .order_by("id")
     )
+    if tag:
+        commitments = commitments.filter(
+            id__in=Commitment.objects.filter(tags__name__iexact=tag).values("id")
+        )
     if draft is not None and draft.commitment.id is not None:
         commitments = commitments.exclude(id=draft.commitment.id)
     sources = sources_of(commitments)
