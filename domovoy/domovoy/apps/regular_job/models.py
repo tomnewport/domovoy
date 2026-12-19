@@ -21,9 +21,24 @@ from domovoy.apps.regular_job.utils import before_midnight
 User = get_user_model()
 
 
+class JobKind(models.TextChoices):
+    # Repeats by its rules, and the assignment engine picks who and when.
+    REGULAR = "regular", "Regular"
+    # Done once, by anyone: its start date and deadline are set by hand,
+    # never by the rules or the assignment engine. Once it has a completion
+    # it's finished.
+    ONE_OFF = "one_off", "One-off"
+
+
 class RegularJobDefinition(models.Model):
     home = models.ForeignKey(
         to=Home, on_delete=models.CASCADE, related_name="regular_jobs"
+    )
+    kind = models.CharField(max_length=8, choices=JobKind.choices, default=JobKind.REGULAR)
+    # One-off jobs only: another one-off job in the same home that has to be
+    # done before this one can be.
+    blocked_by = models.ForeignKey(
+        to="self", on_delete=models.SET_NULL, null=True, blank=True, related_name="unblocks"
     )
     name = models.CharField(max_length=128)
     description = models.TextField(null=True, blank=True)
@@ -44,6 +59,24 @@ class RegularJobDefinition(models.Model):
     next_assigned_date = models.DateTimeField(blank=True, null=True)
     next_assigned_start_date = models.DateTimeField(blank=True, null=True)
     next_assigned_due_date = models.DateTimeField(blank=True, null=True)
+
+    @property
+    def is_one_off(self) -> bool:
+        return self.kind == JobKind.ONE_OFF
+
+    @property
+    def is_finished(self) -> bool:
+        """A one-off job that has been done. (A regular job never finishes.)"""
+        return self.is_one_off and self.instances.exists()
+
+    @property
+    def waiting_for(self) -> Optional["RegularJobDefinition"]:
+        """The one-off job that has to be done before this one can be, if it
+        hasn't been done yet."""
+        if self.blocked_by_id is None:
+            return None
+        prerequisite = self.blocked_by
+        return None if prerequisite.is_finished else prerequisite
 
     @property
     def days_overdue(self):
@@ -285,6 +318,9 @@ class RegularJobDefinition(models.Model):
         return total_value
 
     def adjust(self):
+        if self.is_one_off:
+            # Its dates are set by hand; with no rules, assign() would clear them.
+            return
         if self.next_assigned_date:
             override_date = self.next_assigned_date.date()
         else:

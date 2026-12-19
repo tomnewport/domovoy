@@ -11,7 +11,32 @@ export enum JobClassification {
   URGENT = 'Urgent'
 }
 
+// One-off jobs wear this icon wherever they're listed, so they stand out
+// from the regular ones.
+export const ONE_OFF_ICON = 'mdi-star-four-points'
+
+export const isOneOff = (job: RegularJobDefinition) => job.kind === 'one_off'
+
+// A one-off job is anyone's. It's coming up while it waits for another job
+// or for its start date; after that it's ready, by priority and deadline.
+function classifyOneOff(job: RegularJobDefinition) {
+  const now = new Date()
+  if (job.waiting_for) return JobClassification.FUTURE
+  if (job.next_assigned_start_date && new Date(job.next_assigned_start_date) > now)
+    return JobClassification.FUTURE
+  const due = job.next_assigned_due_date ? new Date(job.next_assigned_due_date) : null
+  if (due && due < now) return JobClassification.OVERDUE
+  if (job.criticality === 'H') {
+    const aDay = 24 * 60 * 60 * 1000
+    return due && due.valueOf() - now.valueOf() < aDay
+      ? JobClassification.URGENT
+      : JobClassification.PRIORITY
+  }
+  return JobClassification.IN_HOME
+}
+
 export function getJobClassification(job: RegularJobDefinition, you: null | GetSessionResponse) {
+  if (isOneOff(job)) return classifyOneOff(job)
   if (!job.next_assigned_due_date) return JobClassification.UNSCHEDULED
   const now = new Date()
   const due = new Date(job.next_assigned_due_date)

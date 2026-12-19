@@ -9,6 +9,7 @@ import { formatNaturalDateInline } from '@/utils/dates'
 import { readPreference, writePreference } from '@/utils/preferences'
 import { getJobClassification, JobClassification } from './utils'
 import JobEditor from './JobEditor.vue'
+import OneOffJobForm from './OneOffJobForm.vue'
 
 // The task list, in one of two layouts chosen per device:
 // - Simple: led by what can be done now (your jobs, then others' that anyone
@@ -45,7 +46,13 @@ const SEVERITY: Partial<Record<JobClassification, number>> = {
   [JobClassification.PRIORITY]: 2
 }
 const severity = (c: Classified) => SEVERITY[c.classification] ?? 3
-const dueOf = (c: Classified) => c.job.next_assigned_due_date ?? ''
+// Soonest deadline first; jobs with none (e.g. one-offs) after those with one.
+const byDue = (a: Classified, b: Classified) => {
+  const x = a.job.next_assigned_due_date
+  const y = b.job.next_assigned_due_date
+  if (!x || !y) return x ? -1 : y ? 1 : a.job.name.localeCompare(b.job.name)
+  return x.localeCompare(y)
+}
 
 const matched = computed((): Classified[] => {
   const term = searchTerm.value?.toLowerCase().trim()
@@ -74,12 +81,11 @@ const sections = computed(() => {
     else if (c.mine) yours.push(c)
     else others.push(c)
   }
-  const byUrgency = (a: Classified, b: Classified) =>
-    severity(a) - severity(b) || dueOf(a).localeCompare(dueOf(b))
+  const byUrgency = (a: Classified, b: Classified) => severity(a) - severity(b) || byDue(a, b)
   return {
     yours: yours.sort(byUrgency),
     others: others.sort(byUrgency),
-    later: later.sort((a, b) => dueOf(a).localeCompare(dueOf(b))),
+    later: later.sort(byDue),
     unscheduled: unscheduled.sort((a, b) => a.job.name.localeCompare(b.job.name))
   }
 })
@@ -135,6 +141,7 @@ const SORTS = [
 
 const selected = ref<null | RegularJobDefinition>(null)
 const open = ref<boolean>(false)
+const newOneOff = ref(false)
 function openCard(job: RegularJobDefinition) {
   selected.value = job
   open.value = true
@@ -142,6 +149,9 @@ function openCard(job: RegularJobDefinition) {
 </script>
 <template>
   <v-toolbar app color="secondary" fixed class="fixed-bar" title="Tasks" extended>
+    <v-btn icon aria-label="New one-off job" @click="newOneOff = true">
+      <v-icon icon="mdi-plus" />
+    </v-btn>
     <v-menu :close-on-content-click="false">
       <template #activator="{ props }">
         <v-btn v-bind="props" icon aria-label="List options">
@@ -198,6 +208,7 @@ function openCard(job: RegularJobDefinition) {
     </template>
   </v-toolbar>
   <JobEditor back-link="/tasks" />
+  <OneOffJobForm v-model="newOneOff" />
   <v-dialog v-model="open">
     <CompleteJobCard
       v-if="selected"

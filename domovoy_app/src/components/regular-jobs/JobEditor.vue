@@ -5,6 +5,8 @@ import InstanceViewer from './InstanceViewer.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRegularJobStore, type EditJobDefinition, type Ruleset } from '@/stores/regular-job'
 import RulesEditor from './RulesEditor.vue'
+import OneOffJobForm from './OneOffJobForm.vue'
+import { isOneOff } from './utils'
 const route = useRoute()
 const router = useRouter()
 const regularJobStore = useRegularJobStore()
@@ -72,7 +74,9 @@ async function saveRules(rules: Ruleset) {
 }
 </script>
 <template>
-  <v-dialog v-if="job" v-model="open" fullscreen scrollable>
+  <!-- A one-off job is edited with the same short form it was set up with. -->
+  <OneOffJobForm v-if="job && isOneOff(job)" v-model="open" :job="job" />
+  <v-dialog v-else-if="job" v-model="open" fullscreen scrollable>
     <template v-slot:default>
       <v-toolbar color="secondary"
         ><v-btn icon :to="backLink"><v-icon>mdi-arrow-left</v-icon></v-btn

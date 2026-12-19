@@ -172,7 +172,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List All Regular Job Definition */
+        /**
+         * List All Regular Job Definition
+         * @description Your homes' jobs. One-off jobs that have been done are left out.
+         */
         get: operations["domovoy_apps_regular_job_api_v1_api_list_all_regular_job_definition"];
         put?: never;
         /** Create Regular Job Definition */
@@ -198,6 +201,49 @@ export interface paths {
         head?: never;
         /** Edit Regular Job Definition */
         patch: operations["domovoy_apps_regular_job_api_v1_api_edit_regular_job_definition"];
+        trace?: never;
+    };
+    "/api/regular_jobs/v1/one_off_jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create One Off Job
+         * @description Set up a job to be done once, by anyone in the home: points (default
+         *     60), priority (default medium), optional start date and deadline, and
+         *     optionally another one-off job that has to be done first.
+         */
+        post: operations["domovoy_apps_regular_job_api_v1_api_create_one_off_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regular_jobs/v1/one_off_jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit One Off Job
+         * @description Change a one-off job that hasn't been done yet (every field, as when
+         *     it was set up).
+         */
+        patch: operations["domovoy_apps_regular_job_api_v1_api_edit_one_off_job"];
         trace?: never;
     };
     "/api/regular_jobs/v1/definitions/{definition_id}/instances": {
@@ -536,6 +582,13 @@ export interface components {
             id?: number | null;
             /** Home */
             home: number;
+            /**
+             * Kind
+             * @default regular
+             */
+            kind: string;
+            /** Blocked By */
+            blocked_by?: number | null;
             /** Name */
             name: string;
             /** Description */
@@ -567,6 +620,8 @@ export interface components {
             rules: components["schemas"]["Ruleset"];
             /** Bonus */
             bonus: number;
+            /** Waiting For */
+            waiting_for: number | null;
         };
         /** RuleCalendar */
         RuleCalendar: {
@@ -635,6 +690,32 @@ export interface components {
             value_max?: number | null;
             /** Value Default */
             value_default?: number | null;
+        };
+        /**
+         * OneOffJobRequest
+         * @description A one-off job, as created or edited. Anyone in the home can do it.
+         */
+        OneOffJobRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Value
+             * @default 60
+             */
+            value: number;
+            /** @default M */
+            priority: components["schemas"]["CriticalityLevel"];
+            /** Start Date */
+            start_date?: string | null;
+            /** Due Date */
+            due_date?: string | null;
+            /** Blocked By */
+            blocked_by?: number | null;
         };
         /** RegularJobInstanceSchema */
         RegularJobInstanceSchema: {
@@ -1166,6 +1247,58 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegularJobDefinitionEditSchema"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegularJobDefinitionSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_regular_job_api_v1_api_create_one_off_job: {
+        parameters: {
+            query: {
+                home_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneOffJobRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegularJobDefinitionSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_regular_job_api_v1_api_edit_one_off_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneOffJobRequest"];
             };
         };
         responses: {

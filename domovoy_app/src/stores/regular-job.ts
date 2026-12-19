@@ -17,6 +17,7 @@ export type RuleCalendar = components['schemas']['RuleCalendar']
 export type RuleDelay = components['schemas']['RuleDelay']
 
 export type EditJobDefinition = components['schemas']['RegularJobDefinitionEditSchema']
+export type OneOffJob = components['schemas']['OneOffJobRequest']
 
 export interface Motivation {
   open: boolean
@@ -143,7 +144,8 @@ export const useRegularJobStore = defineStore('regular-job', () => {
       void reload()
       throw new AlreadyDoneError()
     }
-    if (!result.data) throw new Error('Could not claim this job')
+    // e.g. a one-off job still waiting for another to be done
+    if (!result.data) throw new Error(apiErrorMessage(result.error, 'Could not claim this job'))
     replaceDefinition(result.data.definition)
     motivation.value = {
       open: true,
@@ -207,6 +209,33 @@ export const useRegularJobStore = defineStore('regular-job', () => {
     void reload()
   }
 
+  // Set up a one-off job (with `homeId`) or change one (with `id`).
+  async function saveOneOff({
+    homeId,
+    id,
+    job
+  }: {
+    homeId?: number
+    id?: number
+    job: OneOffJob
+  }): Promise<RegularJobDefinition> {
+    const result =
+      id === undefined
+        ? await client.POST('/api/regular_jobs/v1/one_off_jobs', {
+            headers: getHeaders(),
+            params: { query: { home_id: homeId as number } },
+            body: job
+          })
+        : await client.PATCH('/api/regular_jobs/v1/one_off_jobs/{job_id}', {
+            headers: getHeaders(),
+            params: { path: { job_id: id } },
+            body: job
+          })
+    if (!result.data) throw new Error(apiErrorMessage(result.error, 'Could not save the job'))
+    replaceDefinition(result.data)
+    return result.data
+  }
+
   const motivation = ref<null | Motivation>(null)
 
   function closeMotivation() {
@@ -220,6 +249,7 @@ export const useRegularJobStore = defineStore('regular-job', () => {
     closeMotivation,
     definitions,
     editDefinition,
+    saveOneOff,
     reload,
     loadingState,
     loading: loadingState.loading,

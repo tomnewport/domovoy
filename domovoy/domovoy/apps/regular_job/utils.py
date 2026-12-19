@@ -4,6 +4,12 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 
 
+def start_of_day(input_date: date, timezone_str: str = "Europe/London") -> datetime:
+    """00:00 on `input_date` in `timezone_str`, as a UTC datetime."""
+    start = datetime.combine(input_date, time(0, 0), tzinfo=ZoneInfo(timezone_str))
+    return start.astimezone(dt_timezone.utc)
+
+
 def before_midnight(input_date: datetime | date, timezone_str: str = "Europe/London") -> datetime:
     """23:59 on `input_date`'s day in `timezone_str`, as a UTC datetime.
 

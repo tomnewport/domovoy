@@ -39,7 +39,8 @@ async function reload() {
       }
     }
   })
-  if (defResult.data) definitions.value = defResult.data
+  // The home's schedule: one-off jobs are set up and edited from Tasks.
+  if (defResult.data) definitions.value = defResult.data.filter((d) => d.kind === 'regular')
   loadingJobs.value = false
   applySortSearch()
 }
