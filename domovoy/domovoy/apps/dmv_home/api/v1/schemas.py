@@ -24,6 +24,7 @@ class CreateHomeRequest(Schema):
 class UpdateHomeRequest(Schema):
     name: Optional[constr(min_length=3, max_length=100)] = None
     description: Optional[constr(max_length=1000)] = None
+    capacity_enabled: Optional[bool] = None
 
 
 class MembershipSchema(ModelSchema):
@@ -45,13 +46,13 @@ class HomeSchema(ModelSchema):
 
     class Meta:
         model = Home
-        fields = ["id", "name", "description"]
+        fields = ["id", "name", "description", "capacity_enabled"]
 
 
 class HomeOnlySchema(ModelSchema):
     class Meta:
         model = Home
-        fields = ["id", "name", "description"]
+        fields = ["id", "name", "description", "capacity_enabled"]
 
 
 class MembershipWithHomeSchema(MembershipSchema):

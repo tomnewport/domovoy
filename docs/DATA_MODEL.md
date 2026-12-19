@@ -1,6 +1,6 @@
 # Data model reference
 
-The backend has seven models across three apps. All persistence is via the Django
+The backend has eleven models across four apps. All persistence is via the Django
 ORM (SQLite today). This describes the schema **as it is today**; see
 [ARCHITECTURE.md](ARCHITECTURE.md) for how the behaviour around these models
 works.
@@ -19,6 +19,8 @@ DmvUser ──< Membership >── Home ──< RegularJobDefinition ──< Reg
 - A **Membership** can have many **Holidays**.
 - A **Home** has many **Regular Job Definitions**, and **Home Invites**.
 - Each completion of a job is a **Regular Job Instance**.
+- A **Home** also has **Commitments** for the capacity planner, each with
+  **Parts** (a block or a pattern) and their **Occurrences**, and **Tags**.
 
 ---
 
@@ -59,6 +61,7 @@ A household. Also holds the gamification configuration.
 | `d6_cost` | uint16 | 60 | Score (≈ minutes) needed to earn one extra die |
 | `d6_min` | uint16 | 1 | Minimum dice every member rolls |
 | `d6_max` | uint16 | 6 | Maximum dice a member can roll |
+| `capacity_enabled` | bool | false | The capacity planner is on: members see each other's capacity and can add commitments |
 
 ## `dmv_home.Membership`
 
@@ -148,6 +151,56 @@ An immutable record of one completion.
 | `value` | uint16 | Points awarded. Overdue bonuses, recorded separately from migration `0002` (and estimated before it), were taken back out by `0004` and the field dropped in `0005` |
 | `completed_by` | FK → DmvUser (PROTECT) | `related_name="regular_jobs"` |
 | `assigned_at` / `can_start_at` / `due_at` / `completed_at` | datetime, nullable | Snapshot of the assignment at completion time |
+
+## `capacity.Commitment`
+
+Something that fills the time of every member of its home, for the capacity
+planner ([CAPACITY.md](CAPACITY.md)).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `home` | FK → Home (CASCADE) | `related_name="commitments"` |
+| `name` | char(128) | |
+| `description` | text | |
+| `status` | `confirmed` \| `tentative` | |
+| `tags` | M2M → Tag | |
+| `created_by`, `updated_by` | FK → DmvUser (SET_NULL), nullable | |
+| `created_at`, `updated_at` | datetime | |
+
+## `capacity.Part`
+
+A single block, or a repeating pattern, of a commitment.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `commitment` | FK → Commitment (CASCADE) | `related_name="parts"` |
+| `name` | char(128) | |
+| `start_date` | date | Start of the first occurrence |
+| `main` | JSON `Phase` | `{days, weekdays, load: {morning, afternoon, evening}}`; `weekdays` (0 = Monday) are the days in the phase that count |
+| `preparation`, `wrap_up` | JSON `Phase`, nullable | The days just before and after each occurrence |
+| `repeat` | JSON, nullable | `{every, unit: day \| week, until \| count}`; null means once. At most 500 occurrences over 2 years |
+
+`shapes.py` validates the JSON; `patterns.py` lists the occurrences' dates
+(with `dateutil.rrule`). `sync_occurrences()` brings the stored occurrences in
+line with the pattern, matching them by position.
+
+## `capacity.Occurrence`
+
+One instance of a part, stored so it can vary.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `part` | FK → Part (CASCADE) | `related_name="occurrences"` |
+| `index` | uint | Position in the series, from 0; unique per part |
+| `nominal_date` | date | Where the pattern puts it |
+| `offset_days` | int, default 0 | It starts at `nominal_date + offset_days` |
+| `length_override` | uint16, nullable | Its main phase's length, if not the part's |
+| `cancelled` | bool | |
+
+## `capacity.Tag`
+
+A type of work, per home (`home`, `name`). Names are unique per home, ignoring
+case.
 
 ---
 

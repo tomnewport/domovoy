@@ -99,6 +99,8 @@ def update_home(request: HttpRequest, home_id: str, body: UpdateHomeRequest):
         home.name = body.name
     if body.description:
         home.description = body.description
+    if body.capacity_enabled is not None:
+        home.capacity_enabled = body.capacity_enabled
     home.save()
 
 

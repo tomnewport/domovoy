@@ -22,6 +22,11 @@ class Home(models.Model):
     d6_min = models.PositiveSmallIntegerField(default=1)
     d6_max = models.PositiveSmallIntegerField(default=6)
 
+    # The capacity planner (docs/CAPACITY.md): whether the home's members see
+    # each other's capacity, and can add commitments to it. Commitments that
+    # exist count towards members' load either way.
+    capacity_enabled = models.BooleanField(default=False)
+
     def __str__(self):
         return self.name
 

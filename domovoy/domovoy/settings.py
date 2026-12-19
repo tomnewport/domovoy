@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     "domovoy.apps.dmv_user",
     "domovoy.apps.dmv_home",
     "domovoy.apps.regular_job",
+    "domovoy.apps.capacity",
 ]
 
 MIDDLEWARE = [

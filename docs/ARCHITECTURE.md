@@ -26,7 +26,7 @@ session key passed in the `x-session-key` header.
 
 ## Backend layout
 
-The Django project lives in `domovoy/` and is split into three apps plus shared
+The Django project lives in `domovoy/` and is split into four apps plus shared
 `security/` and `utils/` packages.
 
 ### `dmv_user` — identity & login
@@ -65,6 +65,22 @@ This is the heart of the app.
 - **`stats.py`** — builds per-member daily score histories for the dashboard.
 - **`utils.py`** — `before_midnight()`, which converts a date into "23:59 local
   time, expressed as UTC" (currently hardcoded to `Europe/London`).
+
+### `capacity` — the capacity planner
+
+Stand-alone: nothing here touches jobs or holidays. See
+[CAPACITY.md](CAPACITY.md) for the design.
+
+- **`Commitment`**, **`Part`**, **`Occurrence`**, **`Tag`** (`models.py`). A
+  commitment involves every member of its home. `PartShape` parses a part's
+  phases once and gives each occurrence's preparation, main and wrap-up
+  `Span`s.
+- **`access.py`** — `Viewer`: whose capacity a person can see, in how much
+  detail, and which commitments they can change. Every endpoint goes through
+  it.
+- **`load.py`** — expands commitments into days, adds them up per home, then
+  per person over all their homes (planner on or off), and works out weekly
+  utilisation against the person's normal capacity (`dmv_user/day_slots.py`).
 
 ## The rules engine
 

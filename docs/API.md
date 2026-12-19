@@ -106,8 +106,8 @@ member of. Changing a home, its jobs or its members' access needs **edit
 access** (`home_access: "edit"`); members with view access get `403`.
 
 ### `GET /homes` — list my homes
-`200` → `list[HomeSchema]` (each with `id`, `name`, `description`, and
-`memberships` → `[{ score, home_access, job_assignment, capacity_sharing, user }]`).
+`200` → `list[HomeSchema]` (each with `id`, `name`, `description`,
+`capacity_enabled`, and `memberships` → `[{ score, home_access, job_assignment, capacity_sharing, user }]`).
 
 ### `POST /homes` — create a home
 Body — `CreateHomeRequest` (`name` 3–100 chars, `description` ≤ 1000). The
@@ -116,8 +116,9 @@ beyond). `409` if you already have a home with that name (ignoring case).
 Other users' home names are never checked, so they can't be discovered.
 
 ### `PATCH /homes/{home_id}` — update a home
-Body — `UpdateHomeRequest` (optional `name`, `description`). `403` if not a
-member or without edit access; `409` if you have another home with the new name.
+Body — `UpdateHomeRequest` (optional `name`, `description`,
+`capacity_enabled`, which switches the capacity planner on for the home's
+members). `403` if not a member or without edit access; `409` if you have another home with the new name.
 
 ### `PATCH /homes/{home_id}/members/{user_id}` — change a member's settings
 Body — `UpdateMembershipRequest`, all optional: `home_access` (`view`/`edit`),
@@ -315,9 +316,80 @@ the schedule (they still count as points in `GET /statistics`).
 
 ---
 
+## Capacity — `/api/capacity/v1/`
+
+The capacity planner ([CAPACITY.md](CAPACITY.md)). All endpoints require a
+**session key**. What you see of other people follows their sharing level;
+`capacity/access.py` (`Viewer`) holds the rules.
+
+You can see your own capacity, and that of the members of your homes that have
+the planner on (`capacity_enabled`). Someone's sharing level towards you is the
+highest `capacity_sharing` of their memberships of the homes you share. With
+`load` you see their load, not their commitments; with `read` or `write`, all
+their commitments in all their homes. Commitments in your own homes are always
+shown in full.
+
+### `GET /people` — whose capacity you can see
+`200` → `list[PersonSchema]`: `user`, `me`, `detail` (`full` or `load`),
+`sharing` (theirs towards you; `null` for yourself) and `home_ids` (the homes
+you share).
+
+### `GET /load` — load per day and slot
+Query params `start`, `end` (dates; widened to whole weeks, at most 3 years)
+and `people` (repeatable user ids; default yourself). `404` for anyone you
+can't see. `200` → `LoadSchema`:
+- `people[]`: `user_id`, `detail`, `normal_capacity` (Monday first),
+  `days` (only days with load: `confirmed` and `tentative` % per slot,
+  added up over every commitment in every home the person belongs to, whether
+  or not the planner is on there, so over 100 is possible), `weeks` and
+  `commitment_ids` (theirs in the range that you can see).
+- `weeks[]`: `start` (Monday); `confirmed` and `with_tentative`, the week's
+  load as % of its normal capacity (`null` if it has none); `busiest_day` and
+  its two figures; `out_of_hours` (load in a slot with no normal capacity) and
+  `at_risk` (within capacity on confirmed work, over it with tentative work).
+- `commitments[]`: `id`, `home_id`, `home_name`, `name`, `status`, `tags`, for
+  the commitments in the range you may see in full.
+- `bars[]`: each phase (`preparation`, `main`, `wrap_up`) of each occurrence
+  of those commitments in the range: `commitment_id`, `part_id`,
+  `occurrence_index`, `first`, `last`.
+
+### `GET /commitments` — commitments you can see in full
+Optional query params `home_id`, `person`. `200` → `list[CommitmentSchema]`:
+`id`, `home_id`, `home_name`, `name`, `description`, `status` (`confirmed` or
+`tentative`), `tags`, `parts`, `created_by_name`, `updated_by_name`,
+`created_at`, `updated_at` and `can_change`. Each part has `id`, `name`,
+`start_date`, `main`, `preparation`, `wrap_up` (each a `Phase`: `days`,
+`weekdays` (0 = Monday), `load` per slot) and `repeat` (`{every, unit: day |
+week, until | count}`, or `null` for once), and its `occurrences` (`index`,
+`nominal_date`, `offset_days`, `length_override`, `cancelled`, `start`).
+
+### `GET /commitments/{id}` — one commitment
+`404` if you can't see it in full.
+
+### `POST /commitments` — add a commitment
+Body — `CreateCommitmentRequest`: `home_id`, `name`, `description`, `status`,
+`tags` (names; matched per home, ignoring case) and `parts` (1–50, without
+`id`). Allowed in homes you can edit, and in the single-person homes of anyone
+sharing `write` with you; `403` otherwise (`404` for homes you can't see).
+`400` if the planner is off in that home. A pattern must end, within 2 years
+and 500 occurrences (`422` otherwise).
+
+### `PATCH /commitments/{id}` — change a commitment
+Body — `UpdateCommitmentRequest`: any of `name`, `description`, `status`,
+`tags`, `parts`. `parts` is the whole list: give a part's `id` to change it,
+leave it out to add one; parts not listed are deleted. A changed pattern keeps
+each occurrence's variation by its position in the series. Allowed where you
+could add one; `403` if you can only see it.
+
+### `DELETE /commitments/{id}` — delete a commitment
+As for `PATCH`.
+
+---
+
 ## Admin
 
 The Django admin is mounted at **`/krimba/`** (not `/admin/`). All models
 (`DmvUser`, `Home`, `Membership`, `Holiday`, `RegularJobDefinition`,
-`RegularJobInstance`) are registered. It requires a staff/superuser account
+`RegularJobInstance`, and the capacity planner's `Commitment`, `Part` and
+`Tag`) are registered. It requires a staff/superuser account
 (`manage.py createsuperuser`).
