@@ -1107,7 +1107,12 @@ class RemoveBonusesMigrationTests(TransactionTestCase):
     """Migration 0004 takes overdue bonuses already awarded back out of
     completions' points and members' scores."""
 
-    before = [("regular_job", "0003_one_off_jobs"), ("dmv_home", "0002_initial")]
+    # dmv_user too, so users are created as they were then.
+    before = [
+        ("regular_job", "0003_one_off_jobs"),
+        ("dmv_home", "0002_initial"),
+        ("dmv_user", "0001_initial"),
+    ]
     after = [("regular_job", "0004_remove_overdue_bonuses")]
 
     def migrate(self, targets):

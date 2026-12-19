@@ -270,7 +270,7 @@ class MembershipAccessMigrationTests(TransactionTestCase):
         executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_existing_members_can_edit(self):
-        apps = self.migrate([("dmv_home", "0004_home_name_not_unique")])
+        apps = self.migrate([("dmv_home", "0004_home_name_not_unique"), ("dmv_user", "0001_initial")])
         User = apps.get_model("dmv_user", "DmvUser")
         home = apps.get_model("dmv_home", "Home").objects.create(name="Old")
         user = User.objects.create(username="old@example.com", email="old@example.com")
