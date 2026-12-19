@@ -140,7 +140,7 @@ name (ignoring case) across their homes.
 | `Home` | `capacity_enabled` | bool, default false |
 | `Membership` | `home_access` | `view` (default) or `edit`. A home's creator gets `edit`. Existing memberships migrate to `edit`, so nothing changes for current users. |
 | `Membership` | `job_assignment` | bool, default true. False means `assign()` never picks them. |
-| `Membership` | `capacity_sharing` | `busy` (free/busy, the default), `read` or `write`. Only the member can change it. |
+| `Membership` | `capacity_sharing` | `load` (load only, the default), `read` or `write`. Only the member can change it. |
 | `DmvUser` | `timezone` | IANA name, default `Europe/London` |
 | `DmvUser` | `slot_times` | JSON; the slot defaults above |
 | `DmvUser` | `normal_capacity` | JSON; 7 days × 3 slots of % |
@@ -177,7 +177,7 @@ Viewer V and member X share a home H, and X's membership of H has
 | | V sees | V can change |
 | --- | --- | --- |
 | Commitments in homes V belongs to | All of them, in full (any `home_access`) | With `edit` access in that home |
-| X's other commitments, L = `busy` | **Free/busy**, as in Outlook: X's load in every slot, confirmed and tentative, and X's normal capacity. No names, descriptions, tags, milestones or home names. | Nothing |
+| X's other commitments, L = `load` | **Load only**: like Outlook's free/busy, but as percentages. For every slot, how busy X is (0% to over 100%, confirmed and tentative separately) and X's normal capacity, so how free X is follows. No names, descriptions, tags, milestones or home names. | Nothing |
 | L = `read` | All of X's commitments in all X's homes, in full, including those homes' names | Nothing |
 | L = `write` | As `read` | Commitments in X's single-person homes, and creating new ones there |
 
@@ -200,7 +200,7 @@ Per slot, a person's **free** capacity = max(0, normal capacity − load).
 - **Union** (time someone could work, largely asynchronously) = the sum of their
   free capacity, with how many of them are free.
 
-Both use free/busy, which every sharing level includes, so they work at slot
+Both use only each member's load per slot, which every sharing level includes, so they work at slot
 level for every member.
 
 ## Editing patterns
@@ -253,7 +253,7 @@ coming weeks.
   stripes, one per slot, coloured by utilisation.
 - **Commitments on it.** Commitments are drawn as bars across their days, the
   way `profile/HolidayCalendar.vue` draws holidays. Preparation and wrap-up are
-  lighter, and tentative commitments are hatched. A member shared as free/busy
+  lighter, and tentative commitments are hatched. A member shared as load only
   shows the coloured slots only, without bars or names.
 - **Zoom.** Zoomed out shows colour only, with the whole year on screen. Zoomed
   in, rows are taller, with commitment names.
