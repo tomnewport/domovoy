@@ -42,6 +42,10 @@ class RegularJobDefinition(models.Model):
     blocked_by = models.ForeignKey(
         to="self", on_delete=models.SET_NULL, null=True, blank=True, related_name="unblocks"
     )
+    # A job taken out of use without deleting it (or its history): it isn't
+    # listed or assigned, and isn't part of the upkeep ideal, until it's
+    # reactivated.
+    active = models.BooleanField(default=True)
     name = models.CharField(max_length=128)
     description = models.TextField(null=True, blank=True)
     value_max = models.PositiveSmallIntegerField()
@@ -101,7 +105,26 @@ class RegularJobDefinition(models.Model):
         if self.blocked_by_id is None:
             return None
         prerequisite = self.blocked_by
-        return None if prerequisite.is_finished else prerequisite
+        # A deactivated prerequisite won't be done, so nothing waits for it.
+        return None if prerequisite.is_finished or not prerequisite.active else prerequisite
+
+    def deactivate(self):
+        """Take the job out of use, keeping its history. A regular job's
+        current assignment is dropped; a one-off keeps its dates."""
+        self.active = False
+        if not self.is_one_off:
+            self.next_assigned_to = None
+            self.next_assigned_date = None
+            self.next_assigned_start_date = None
+            self.next_assigned_due_date = None
+            self.assignment_notes = None
+        self.save()
+
+    def reactivate(self):
+        """Back in use: a regular job is assigned afresh from today."""
+        self.active = True
+        self.save()
+        self.adjust()
 
     def snooze_options(self) -> list[SnoozeOption]:
         if not self.next_assigned_due_date:
@@ -318,6 +341,8 @@ class RegularJobDefinition(models.Model):
     def adjust(self):
         if self.is_one_off:
             # Its dates are set by hand; with no rules, assign() would clear them.
+            return
+        if not self.active:  # not assigned while deactivated
             return
         if self.next_assigned_date:
             override_date = self.next_assigned_date.date()

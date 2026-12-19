@@ -174,7 +174,8 @@ export interface paths {
         };
         /**
          * List All Regular Job Definition
-         * @description Your homes' jobs. One-off jobs that have been done are left out.
+         * @description Your homes' jobs. One-off jobs that have been done are left out, and
+         *     deactivated jobs unless `include_inactive`.
          */
         get: operations["domovoy_apps_regular_job_api_v1_api_list_all_regular_job_definition"];
         put?: never;
@@ -282,6 +283,48 @@ export interface paths {
          *     next one instead.
          */
         post: operations["domovoy_apps_regular_job_api_v1_api_snooze"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regular_jobs/v1/definitions/{definition_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deactivate
+         * @description Take a job out of use without deleting it: it's no longer listed (see
+         *     `include_inactive`) or assigned, and leaves the upkeep ideal. Its
+         *     completions, and the points they earned, stay.
+         */
+        post: operations["domovoy_apps_regular_job_api_v1_api_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/regular_jobs/v1/definitions/{definition_id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reactivate
+         * @description Put a deactivated job back in use; a regular job is assigned afresh.
+         */
+        post: operations["domovoy_apps_regular_job_api_v1_api_reactivate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -587,6 +630,11 @@ export interface components {
              * @default regular
              */
             kind: string;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
             /** Blocked By */
             blocked_by?: number | null;
             /** Name */
@@ -1204,6 +1252,7 @@ export interface operations {
             query?: {
                 home_id?: number | null;
                 assignee?: "*" | number | null;
+                include_inactive?: boolean;
             };
             header?: never;
             path?: never;
@@ -1400,6 +1449,50 @@ export interface operations {
                 new_date: string;
                 assigned_at?: string | null;
             };
+            header?: never;
+            path: {
+                definition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegularJobDefinitionSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_regular_job_api_v1_api_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                definition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegularJobDefinitionSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_regular_job_api_v1_api_reactivate: {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 definition_id: number;

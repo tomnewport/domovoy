@@ -6,6 +6,7 @@ import type { SubmitEventPromise } from 'vuetify'
 import { useHomesStore } from '@/stores/homes'
 import { useRegularJobStore, type RegularJobDefinition } from '@/stores/regular-job'
 import { isOneOff, ONE_OFF_ICON } from './utils'
+import DeactivateJob from './DeactivateJob.vue'
 
 // Set up a job that's done once, by anyone in the home, in one short form:
 // a title and everything else optional, with points (60) and priority
@@ -211,6 +212,9 @@ async function save(event: SubmitEventPromise) {
             hide-details
           />
           <v-alert v-if="error" type="error" variant="tonal" density="compact" :text="error" />
+          <div v-if="job" class="d-flex justify-end">
+            <DeactivateJob :job="job" @deactivated="open = false" />
+          </div>
         </v-card-text>
         <v-card-actions>
           <v-btn :disabled="saving" @click="open = false">Cancel</v-btn>

@@ -37,14 +37,18 @@ def list_all_regular_job_definition(
     request: HttpRequest,
     home_id: Optional[int] = None,
     assignee: Union[Literal["*"], int, None] = None,
+    include_inactive: bool = False,
 ):
-    """Your homes' jobs. One-off jobs that have been done are left out."""
+    """Your homes' jobs. One-off jobs that have been done are left out, and
+    deactivated jobs unless `include_inactive`."""
     user_homes = request.user.home_set.all()
     shortlist = (
         RegularJobDefinition.objects.filter(home__in=user_homes)
         .annotate(done=Exists(RegularJobInstance.objects.filter(job=OuterRef("pk"))))
         .exclude(Q(kind=JobKind.ONE_OFF) & Q(done=True))
     )
+    if not include_inactive:
+        shortlist = shortlist.filter(active=True)
     if home_id:
         shortlist = shortlist.filter(home__id=home_id)
 
@@ -102,7 +106,7 @@ def apply_one_off(job: RegularJobDefinition, data: OneOffJobRequest) -> None:
     if data.blocked_by is not None:
         try:
             prerequisite = RegularJobDefinition.objects.get(
-                id=data.blocked_by, home=job.home, kind=JobKind.ONE_OFF
+                id=data.blocked_by, home=job.home, kind=JobKind.ONE_OFF, active=True
             )
         except RegularJobDefinition.DoesNotExist:
             raise HttpError(400, "It can only wait for another one-off job in the same home")
@@ -217,6 +221,8 @@ def create_instance(
     definition = locked_definition(request, definition_id)
     if definition.is_finished:
         raise HttpError(409, ALREADY_DONE)
+    if not definition.active:
+        raise HttpError(400, "This job has been deactivated")
     if data.assigned_at is not None and not same_occurrence(
         definition.next_assigned_date, data.assigned_at
     ):
@@ -267,6 +273,8 @@ def snooze(
     definition = locked_definition(request, definition_id)
     if definition.is_one_off:
         raise HttpError(400, "One-off jobs can't be snoozed; change the deadline instead")
+    if not definition.active:
+        raise HttpError(400, "This job has been deactivated")
     if assigned_at is not None and not same_occurrence(definition.next_assigned_date, assigned_at):
         raise HttpError(409, ALREADY_DONE)
 
@@ -276,6 +284,30 @@ def snooze(
         days=definition.open_for_days
     )
     definition.save()
+    return definition
+
+
+@regular_jobs_v1_router.post(
+    "/definitions/{definition_id}/deactivate", response={200: RegularJobDefinitionSchema}
+)
+@transaction.atomic
+def deactivate(request: HttpRequest, definition_id: int):
+    """Take a job out of use without deleting it: it's no longer listed (see
+    `include_inactive`) or assigned, and leaves the upkeep ideal. Its
+    completions, and the points they earned, stay."""
+    definition = locked_definition(request, definition_id)
+    definition.deactivate()
+    return definition
+
+
+@regular_jobs_v1_router.post(
+    "/definitions/{definition_id}/reactivate", response={200: RegularJobDefinitionSchema}
+)
+@transaction.atomic
+def reactivate(request: HttpRequest, definition_id: int):
+    """Put a deactivated job back in use; a regular job is assigned afresh."""
+    definition = locked_definition(request, definition_id)
+    definition.reactivate()
     return definition
 
 

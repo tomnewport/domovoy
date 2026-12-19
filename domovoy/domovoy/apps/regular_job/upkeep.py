@@ -3,7 +3,8 @@
 The ideal is what the home would earn in a week if every job were done
 exactly as its rules schedule it, at its default value. The actual is the
 points really earned. Comparing the two says whether the housework is
-keeping pace, whoever did it. One-off jobs are left out of both: they're not
+keeping pace, whoever did it. A deactivated job leaves the ideal, though what
+was done of it before still counts. One-off jobs are left out of both: they're not
 part of the schedule, and one big one would hide a week of slipping.
 """
 
@@ -72,7 +73,7 @@ class HomeUpkeep(pydantic.BaseModel):
 
 def get_upkeep(home: Home, days: int) -> HomeUpkeep:
     jobs = []
-    for job in RegularJobDefinition.objects.filter(home=home, kind=JobKind.REGULAR):
+    for job in RegularJobDefinition.objects.filter(home=home, kind=JobKind.REGULAR, active=True):
         per_week = occurrences_per_week(Ruleset.model_validate(job.rules))
         if per_week:
             jobs.append(

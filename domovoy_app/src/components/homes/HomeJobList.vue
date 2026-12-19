@@ -7,13 +7,32 @@ import { client, getHeaders } from '@/services/domovoy'
 import CreateRegularJob from '@/components/regular-jobs/CreateRegularJob.vue'
 import RegularJobDefinitionList from '@/components/regular-jobs/RegularJobDefinitionList.vue'
 import JobEditor from '@/components/regular-jobs/JobEditor.vue'
+import { isOneOff, ONE_OFF_ICON } from '@/components/regular-jobs/utils'
+import { useRegularJobStore } from '@/stores/regular-job'
+import { toast } from 'vue-sonner'
 
 const homesStore = useHomesStore()
+const regularJobStore = useRegularJobStore()
 const route = useRoute()
 const home = computed(() =>
   homesStore.homes?.find((home) => home.id?.toString() === route.params.homeId)
 )
 const definitions = ref<components['schemas']['RegularJobDefinitionSchema'][]>([])
+const deactivated = ref<components['schemas']['RegularJobDefinitionSchema'][]>([])
+const reactivating = ref<number | null>(null)
+
+async function reactivate(job: components['schemas']['RegularJobDefinitionSchema']) {
+  reactivating.value = job.id as number
+  try {
+    await regularJobStore.setActive(job, true)
+    toast.success(`${job.name} is back on the list`)
+    await reload()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : 'Could not reactivate the job')
+  } finally {
+    reactivating.value = null
+  }
+}
 const matchedDefinitions = ref<components['schemas']['RegularJobDefinitionSchema'][]>([])
 const searchTerm = ref<string>('')
 const loadingJobs = ref<boolean>(true)
@@ -35,12 +54,19 @@ async function reload() {
       query: {
         home_id: parseInt(
           typeof route.params.homeId === 'string' ? route.params.homeId : route.params.homeId[0]
-        )
+        ),
+        include_inactive: true
       }
     }
   })
-  // The home's schedule: one-off jobs are set up and edited from Tasks.
-  if (defResult.data) definitions.value = defResult.data.filter((d) => d.kind === 'regular')
+  if (defResult.data) {
+    // The home's schedule: one-off jobs are set up and edited from Tasks.
+    definitions.value = defResult.data.filter((d) => d.kind === 'regular' && d.active)
+    // Deactivated jobs of both kinds: this is where they're brought back.
+    deactivated.value = defResult.data
+      .filter((d) => !d.active)
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
   loadingJobs.value = false
   applySortSearch()
 }
@@ -103,5 +129,37 @@ watch([searchTerm, sortType], applySortSearch)
       {{ searchTerm ? 'No jobs match your search.' : 'No jobs yet. Add one with the + button.' }}
     </div>
     <RegularJobDefinitionList v-else :jobs="matchedDefinitions" :onChange="reload" />
+
+    <template v-if="deactivated.length">
+      <div class="text-title-small mt-6">Deactivated</div>
+      <div class="text-body-small text-medium-emphasis mb-1">
+        Not listed or assigned; their history stays.
+      </div>
+      <v-list lines="one" class="pa-0" bg-color="transparent">
+        <v-list-item v-for="job of deactivated" :key="job.id ?? -1" class="px-0">
+          <v-list-item-title class="text-medium-emphasis">
+            <v-icon
+              v-if="isOneOff(job)"
+              :icon="ONE_OFF_ICON"
+              size="16"
+              class="mr-1"
+              aria-hidden="true"
+            />{{ job.name }}
+          </v-list-item-title>
+          <template #append>
+            <v-btn
+              variant="text"
+              size="small"
+              prepend-icon="mdi-archive-arrow-up-outline"
+              :loading="reactivating === job.id"
+              :aria-label="`Reactivate ${job.name}`"
+              @click="reactivate(job)"
+            >
+              Reactivate
+            </v-btn>
+          </template>
+        </v-list-item>
+      </v-list>
+    </template>
   </v-container>
 </template>

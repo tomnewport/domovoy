@@ -236,6 +236,26 @@ export const useRegularJobStore = defineStore('regular-job', () => {
     return result.data
   }
 
+  // Take a job out of use (or put it back). Deactivated jobs leave the
+  // task list; their history stays.
+  async function setActive(job: RegularJobDefinition, active: boolean) {
+    const path = active
+      ? '/api/regular_jobs/v1/definitions/{definition_id}/reactivate'
+      : '/api/regular_jobs/v1/definitions/{definition_id}/deactivate'
+    const result = await client.POST(path, {
+      headers: getHeaders(),
+      params: { path: { definition_id: job.id as number } }
+    })
+    if (!result.data) throw new Error(apiErrorMessage(result.error, 'Could not change the job'))
+    if (result.data.active) replaceDefinition(result.data)
+    else {
+      definitions.value = definitions.value.filter((d) => d.id !== job.id)
+      const key = cacheKey()
+      if (key) writeCache(key, definitions.value)
+    }
+    return result.data
+  }
+
   const motivation = ref<null | Motivation>(null)
 
   function closeMotivation() {
@@ -250,6 +270,7 @@ export const useRegularJobStore = defineStore('regular-job', () => {
     definitions,
     editDefinition,
     saveOneOff,
+    setActive,
     reload,
     loadingState,
     loading: loadingState.loading,
