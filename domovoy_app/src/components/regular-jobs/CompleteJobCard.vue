@@ -7,7 +7,7 @@ import {
   type RegularJobDefinition
 } from '@/stores/regular-job'
 import { formatNaturalDate, formatNaturalDateInline } from '@/utils/dates'
-import { isOneOff, ONE_OFF_ICON } from './utils'
+import { cyclesLate, describeCycle, isOneOff, ONE_OFF_ICON } from './utils'
 const { jobDefinition, onClose } = defineProps<{
   jobDefinition: RegularJobDefinition
   onClose: () => void
@@ -72,6 +72,15 @@ async function snooze(date: string) {
 }
 
 const scheduled = computed(() => !!jobDefinition.next_assigned_due_date)
+// "Usually every week · 1.5 cycles late": what the list ranks overdue jobs by.
+const cycle = computed(() => {
+  if (!jobDefinition.cycle_days) return null
+  const late = cyclesLate(jobDefinition)
+  const often = `Usually ${describeCycle(jobDefinition.cycle_days)}`
+  if (late === null) return often
+  const cycles = late < 10 ? +late.toFixed(1) : Math.round(late)
+  return `${often} · ${cycles} ${cycles === 1 ? 'cycle' : 'cycles'} late`
+})
 const oneOff = computed(() => isOneOff(jobDefinition))
 const PRIORITY: Record<string, string> = { L: 'Low', M: 'Medium', H: 'High' }
 // A one-off job waiting for another can't be done yet.
@@ -140,6 +149,10 @@ const due = computed(() =>
       <v-list-item v-else-if="starts">
         <template v-slot:prepend><v-icon icon="mdi-calendar-start"></v-icon></template>
         {{ starts }}
+      </v-list-item>
+      <v-list-item v-if="cycle">
+        <template v-slot:prepend><v-icon icon="mdi-sync"></v-icon></template>
+        {{ cycle }}
       </v-list-item>
       <v-list-item v-if="jobDefinition.description">
         {{ jobDefinition.description }}

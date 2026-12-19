@@ -603,6 +603,8 @@ export interface components {
              * @default L
              */
             criticality: string;
+            /** Cycle Days */
+            cycle_days?: number | null;
             /** Value Min */
             value_min: number;
             /** Value Max */

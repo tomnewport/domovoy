@@ -1,3 +1,4 @@
+import copy
 import datetime
 from datetime import timedelta
 from random import randrange, random
@@ -8,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from domovoy.apps.dmv_home.models import Home
+from domovoy.apps.regular_job.cycle import cycle_days
 from domovoy.apps.regular_job.rules import (
     Ruleset,
     generate_dates,
@@ -51,6 +53,10 @@ class RegularJobDefinition(models.Model):
         max_length=1, choices=CriticalityLevel.choices, default=CriticalityLevel.LOW
     )
     rules = models.JSONField(default=dict)
+    # The usual gap in days between the dates the rules schedule, while the
+    # job is in season (see cycle.py); null without rules. Kept up to date by
+    # save() whenever the rules change.
+    cycle_days = models.FloatField(null=True, blank=True)
     assignment_notes = models.JSONField(null=True, blank=True)
 
     next_assigned_to = models.ForeignKey(
@@ -59,6 +65,25 @@ class RegularJobDefinition(models.Model):
     next_assigned_date = models.DateTimeField(blank=True, null=True)
     next_assigned_start_date = models.DateTimeField(blank=True, null=True)
     next_assigned_due_date = models.DateTimeField(blank=True, null=True)
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        job = super().from_db(db, field_names, values)
+        # The rules as loaded, so save() can tell whether they've changed.
+        if "rules" in job.__dict__:
+            job._saved_rules = copy.deepcopy(job.rules)
+        return job
+
+    def save(self, *args, **kwargs):
+        # A new job, or rules that have changed by any route (the API, the
+        # admin): work out the cycle again. Unchanged rules (claims,
+        # snoozes) skip the simulation.
+        if not hasattr(self, "_saved_rules") or self._saved_rules != self.rules:
+            self.cycle_days = cycle_days(Ruleset.model_validate(self.rules or {}))
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "cycle_days"}
+        super().save(*args, **kwargs)
+        self._saved_rules = copy.deepcopy(self.rules)
 
     @property
     def is_one_off(self) -> bool:

@@ -7,7 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useCurrentUser } from '@/lookups/user'
 import { formatNaturalDateInline } from '@/utils/dates'
 import { readPreference, writePreference } from '@/utils/preferences'
-import { getJobClassification, JobClassification } from './utils'
+import { byPriority, getJobClassification, JobClassification } from './utils'
 import JobEditor from './JobEditor.vue'
 import OneOffJobForm from './OneOffJobForm.vue'
 
@@ -81,7 +81,10 @@ const sections = computed(() => {
     else if (c.mine) yours.push(c)
     else others.push(c)
   }
-  const byUrgency = (a: Classified, b: Classified) => severity(a) - severity(b) || byDue(a, b)
+  // Urgent, overdue, priority, then the rest; overdue jobs by how many of
+  // their cycles late they are (see byPriority).
+  const byUrgency = (a: Classified, b: Classified) =>
+    severity(a) - severity(b) || byPriority(a.job, b.job)
   return {
     yours: yours.sort(byUrgency),
     others: others.sort(byUrgency),
@@ -111,7 +114,8 @@ const flat = computed(() =>
   flatBy(sortType.value === 'assigned' ? 'next_assigned_date' : 'next_assigned_due_date')
 )
 
-// Classic: a section per classification, most pressing first, each by due date.
+// Classic: a section per classification, most pressing first. Within each,
+// overdue jobs by how many cycles late, the rest by due date.
 const CLASSIC_SECTIONS = [
   { classification: JobClassification.URGENT, title: 'Urgent' },
   { classification: JobClassification.PRIORITY, title: 'Priority' },
@@ -124,9 +128,9 @@ const CLASSIC_SECTIONS = [
 const classicSections = computed(() =>
   CLASSIC_SECTIONS.map((section) => ({
     ...section,
-    jobs: flatBy('next_assigned_due_date').filter(
-      (c) => c.classification === section.classification
-    )
+    jobs: matched.value
+      .filter((c) => c.classification === section.classification)
+      .sort((a, b) => byPriority(a.job, b.job))
   })).filter((section) => section.jobs.length > 0)
 )
 

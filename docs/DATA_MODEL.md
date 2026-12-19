@@ -102,6 +102,7 @@ completion it's finished (and left out of `GET /definitions`).
 | `open_for_days` | uint16 (def 0) | How early before the due date it can be started |
 | `criticality` | char(1): `H`/`M`/`L` (def `L`) | Deadline strictness (see ARCHITECTURE) |
 | `rules` | JSON (def `{}`) | A serialised `Ruleset` (list of `delay:v1` / `calendar:v1` rules) |
+| `cycle_days` | float, nullable | The usual gap in days between the dates the rules schedule, while in season (`cycle.py`): a weekly job that stops for the winter is still 7. Null without rules. `save()` works it out again whenever `rules` change; filled for existing jobs by migration `0006` |
 | `assignment_notes` | JSON, nullable | Serialised `RuleComputeResult` explaining the current assignment |
 | `next_assigned_to` | FK → DmvUser (SET_NULL, nullable) | Who currently holds the job |
 | `next_assigned_date` | datetime, nullable | When it was assigned |
