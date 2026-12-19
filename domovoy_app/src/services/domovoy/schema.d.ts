@@ -885,6 +885,17 @@ export interface components {
             daily_late: number[];
             /** Jobs */
             jobs: components["schemas"]["UpkeepJob"][];
+            /** Contributors */
+            contributors: components["schemas"]["UpkeepContributor"][];
+        };
+        /** UpkeepContributor */
+        UpkeepContributor: {
+            /** User Id */
+            user_id: number;
+            /** Name */
+            name: string;
+            /** Daily Points */
+            daily_points: number[];
         };
         /** UpkeepJob */
         UpkeepJob: {
