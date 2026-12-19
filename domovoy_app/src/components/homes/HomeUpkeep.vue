@@ -4,10 +4,12 @@ import { format, isToday } from 'date-fns'
 import type { HomeUpkeep } from '@/services/domovoy/stats'
 import type { Period } from '@/utils/progress'
 import UpkeepMeter from './UpkeepMeter.vue'
-import { upkeepFor, upkeepStatus } from '@/utils/upkeep'
+import { useHomesStore } from '@/stores/homes'
+import { useSessionStore } from '@/stores/session'
+import { upkeepFor, upkeepSegments, upkeepStatus } from '@/utils/upkeep'
 
-// How well the home is keeping up: points earned against the ideal, the points a period of every job done on schedule
-// would earn.
+// How well the home is keeping up: points earned, and by whom, against the
+// ideal, the points a period of every job done on schedule would earn.
 const { upkeep, period } = defineProps<{ upkeep: HomeUpkeep; period: Period }>()
 
 const showTable = ref(false)
@@ -18,6 +20,17 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const round = (n: number) => Math.round(n)
 
 const current = computed(() => upkeepFor(upkeep, period))
+const homesStore = useHomesStore()
+const sessionStore = useSessionStore()
+const segments = computed(() =>
+  upkeepSegments(
+    upkeep,
+    period,
+    homesStore.homes?.find((h) => h.id === upkeep.home_id)?.memberships.map((m) => m.user.id) ??
+      [],
+    sessionStore.session?.id ?? null
+  )
+)
 const status = computed(() => upkeepStatus(current.value.ratio))
 
 const periodLabel = computed(() => (period === 7 ? 'this week' : 'in the last 30 days'))
@@ -82,8 +95,8 @@ function howOften(perWeek: number) {
         </span>
       </div>
       <UpkeepMeter
-        :ratio="current.ratio"
-        :status="status"
+        :ideal="current.ideal"
+        :segments="segments"
         :label="`Upkeep ${periodLabel}`"
         class="mt-2"
       />

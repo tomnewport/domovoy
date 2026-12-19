@@ -133,10 +133,10 @@ All endpoints require a **session key** and are scoped to the caller's homes.
 
 ### `GET /definitions` — list job definitions
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,
-or a user id).
+or a user id), `include_inactive` (default false: deactivated jobs are left out).
 `200` → `list[RegularJobDefinitionSchema]` (the full job incl. `rules`,
 the `next_assigned_*` scheduling fields; `cycle_days`, the usual gap between
-scheduled dates; `kind`, `blocked_by`,
+scheduled dates; `active`; `kind`, `blocked_by`,
 and `waiting_for`: the id of the one-off job this one is still waiting for, or
 `null`). One-off jobs that have been done are left out.
 
@@ -215,6 +215,16 @@ that occurrence has since been completed or moved). Reschedules the current
 assignment's due/start dates. `200` → `RegularJobDefinitionSchema`, the job now.
 `400` for a one-off job (change its deadline instead).
 
+### `POST /definitions/{definition_id}/deactivate` — take a job out of use
+Instead of deleting it: it's no longer listed (unless `include_inactive`) or
+assigned, and leaves the upkeep ideal. Its completions, and the points they
+earned, stay in every total and feed. Claiming or snoozing it is `400`, and one-off
+jobs waiting for it no longer wait. `200` → `RegularJobDefinitionSchema`.
+
+### `POST /definitions/{definition_id}/reactivate` — put it back in use
+A regular job is assigned afresh from today; a one-off keeps its dates. `200` →
+`RegularJobDefinitionSchema`.
+
 ### `GET /statistics` — points per member per day, for one home
 Query params `home_id` and `days` (1–365, default 30). `404` if you aren't a
 member. `200` → `HomeStatistics`: `dates` (one per day, oldest first) and, per
@@ -241,7 +251,11 @@ member. `200` → `HomeUpkeep`:
 - `daily_jobs` / `daily_on_time` / `daily_late`: jobs completed each day, and
   how many of those met or missed their due date (by the same test as
   `on_time` in `GET /instances`; jobs with no due date are in neither).
-- `jobs`: each job's `per_week`, `value` and `points_per_week`, largest first.
+- `jobs`: each job's `per_week`, `value` and `points_per_week`, largest first
+  (active regular jobs only).
+- `contributors`: who earned `daily_points`, as `{ user_id, name, daily_points }`
+  aligned with `dates`: every current member (even with no points), then anyone
+  else who did a job in the period, by user id.
 
 The ideal uses today's jobs and rules, so older weeks are compared against the
 current schedule. One-off jobs are left out of both sides: they aren't part of

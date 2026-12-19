@@ -87,7 +87,10 @@ Grouped by domain:
   points done against the home's ideal, per period and per week; job, on-time
   and overdue tiles; `HomeStandings`: who did what, with the points race) and
   `HomeSettings` (name, description, members, link to the jobs). Also
-  `UpkeepMeter`, `CreateHome`, `HomeJobList`.
+  `UpkeepMeter` (the upkeep bar, split into each person's points in their
+  member colour, with a legend; `upkeepSegments` in `utils/upkeep.ts`),
+  `CreateHome`, and `HomeJobList` (the home's regular jobs, then deactivated
+  jobs of both kinds with Reactivate).
 - **`activity/`** — `ActivityFeed`: completed jobs, newest first, for one
   person (Profile) or one home (with a chip per member to narrow it).
 - **`regular-jobs/`** — the largest group: `TodoList`, with search pinned
@@ -95,7 +98,8 @@ Grouped by domain:
   Classic (`TodoItemClassic`, grouped by how pressing each job is) and
   Simple (`TodoItem`: Yours, Up for grabs, then folded Coming up and Not
   scheduled; each row a name, when and whose, and its points). Tapping a
-  job opens its `CompleteJobCard`. In "What to do now" order, overdue jobs
+  job opens its `CompleteJobCard`. `DeactivateJob` (in the job editor and
+  the one-off form) takes a job out of use after a confirmation, with Undo. In "What to do now" order, overdue jobs
   are ranked by how many of their cycles late they are (`cyclesLate` /
   `byPriority` in `regular-jobs/utils.ts`: a weekly job a week late counts
   the same as a yearly job a year late), and the rest by due date. The toolbar's + opens `OneOffJobForm`, the

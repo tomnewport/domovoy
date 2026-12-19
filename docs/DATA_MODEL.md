@@ -95,6 +95,7 @@ completion it's finished (and left out of `GET /definitions`).
 | --- | --- | --- |
 | `home` | FK → Home (CASCADE) | `related_name="regular_jobs"` |
 | `kind` | char(8): `regular`/`one_off` (def `regular`) | See above |
+| `active` | bool (def true) | False once deactivated: taken out of use without deleting it or its history. Not listed by default, not assigned (a regular job's assignment is dropped; a one-off keeps its dates), not in the upkeep ideal, can't be claimed or snoozed, and not waited for as a prerequisite. `deactivate()` / `reactivate()` (which assigns a regular job afresh) |
 | `blocked_by` | FK → self (SET_NULL, nullable) | One-off only: another one-off job in the same home that has to be done first. `related_name="unblocks"` |
 | `name` | char(128) | |
 | `description` | text, nullable | |

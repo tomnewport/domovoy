@@ -59,6 +59,7 @@ class RegularJobDefinitionSchema(ModelSchema):
             "id",
             "home",
             "kind",
+            "active",
             "blocked_by",
             "name",
             "description",

@@ -812,6 +812,27 @@ class UpkeepTests(TestCase):
         response = ApiClient(self.alice).get(f"/api/regular_jobs/v1/upkeep?home_id={self.other.id}")
         self.assertEqual(response.status_code, 404)
 
+    def test_who_earned_the_points(self):
+        carol = make_user("carol")
+        Membership.objects.create(user=carol, home=self.home)  # a member, no points yet
+        # bob isn't a member (any more): his job still counts, and he's listed.
+        RegularJobInstance.objects.create(
+            job=self.daily, value=2, completed_by=self.bob, completed_at=timezone.now()
+        )
+        upkeep = ApiClient(self.alice).get(
+            f"/api/regular_jobs/v1/upkeep?home_id={self.home.id}&days=7"
+        ).json()
+        people = {c["name"]: c["daily_points"][-2:] for c in upkeep["contributors"]}
+        self.assertEqual(people, {"Alice": [4, 5], "Bob": [0, 2], "Carol": [0, 0]})
+        self.assertEqual(
+            [c["user_id"] for c in upkeep["contributors"]], sorted([self.alice.id, self.bob.id, carol.id])
+        )
+        # The contributions add up to the day's points.
+        self.assertEqual(
+            [sum(day) for day in zip(*(c["daily_points"] for c in upkeep["contributors"]))],
+            upkeep["daily_points"],
+        )
+
 
 class OneOffJobTests(TestCase):
     """Jobs done once, by anyone: set up by hand, never rescheduled."""
@@ -1142,3 +1163,88 @@ class CycleMigrationTests(TransactionTestCase):
         Job = apps.get_model("regular_job", "RegularJobDefinition")
         self.assertEqual(Job.objects.get(id=weekly.id).cycle_days, 7)
         self.assertIsNone(Job.objects.get(id=none.id).cycle_days)
+
+
+class DeactivationTests(TestCase):
+    """A job taken out of use, instead of deleted: its history stays."""
+
+    API = "/api/regular_jobs/v1"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice = make_user("alice")
+        cls.home = Home.objects.create(name="Flat")
+        Membership.objects.create(user=cls.alice, home=cls.home)
+
+    def setUp(self):
+        self.client = ApiClient(self.alice)
+        self.job = RegularJobDefinition.objects.create(
+            home=self.home, name="Bins", value_min=5, value_max=5, value_default=5,
+            rules=Ruleset(rules=[RuleDelay(weeks=1)]).model_dump(mode="json"),
+        )
+        self.job.adjust()
+        self.job.claim(self.alice)  # some history
+
+    def listed(self, **params):
+        query = "&".join(f"{k}={v}" for k, v in params.items())
+        return {j["name"]: j for j in self.client.get(f"{self.API}/definitions?{query}").json()}
+
+    def test_deactivate_keeps_the_history(self):
+        self.assertIsNotNone(RegularJobDefinition.objects.get(id=self.job.id).next_assigned_to)
+        response = self.client.post(f"{self.API}/definitions/{self.job.id}/deactivate")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertFalse(response.json()["active"])
+        self.assertIsNone(response.json()["next_assigned_to"])  # no longer assigned
+        self.assertNotIn("Bins", self.listed())
+        self.assertFalse(self.listed(include_inactive="true")["Bins"]["active"])
+        # Its completion, and the points it earned, are still there.
+        self.assertEqual(self.job.instances.count(), 1)
+        stats = self.client.get(f"{self.API}/statistics?home_id={self.home.id}&days=7").json()
+        self.assertEqual(sum(stats["users"][0]["daily_scores"]), 5)
+        upkeep = self.client.get(f"{self.API}/upkeep?home_id={self.home.id}&days=7").json()
+        self.assertEqual((upkeep["ideal_per_week"], sum(upkeep["daily_points"])), (0, 5))
+        # Can't be done, snoozed or rescheduled while deactivated.
+        self.assertEqual(self.client.post_json(f"{self.API}/definitions/{self.job.id}/instances").status_code, 400)
+        self.assertEqual(
+            self.client.post(f"{self.API}/definitions/{self.job.id}/snooze?new_date=2027-01-09").status_code, 400
+        )
+        job = RegularJobDefinition.objects.get(id=self.job.id)
+        job.adjust()
+        self.assertIsNone(RegularJobDefinition.objects.get(id=self.job.id).next_assigned_to)
+
+    def test_reactivate(self):
+        self.client.post(f"{self.API}/definitions/{self.job.id}/deactivate")
+        response = self.client.post(f"{self.API}/definitions/{self.job.id}/reactivate")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertTrue(response.json()["active"])
+        self.assertEqual(response.json()["next_assigned_to"], self.alice.id)  # assigned again
+        self.assertIn("Bins", self.listed())
+        self.assertEqual(self.client.post_json(f"{self.API}/definitions/{self.job.id}/instances").status_code, 200)
+
+    def test_a_deactivated_prerequisite_isnt_waited_for(self):
+        first = self.client.post_json(f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Buy paint"}).json()
+        second = self.client.post_json(
+            f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Paint", "blocked_by": first["id"]}
+        ).json()
+        self.assertEqual(second["waiting_for"], first["id"])
+        self.client.post(f"{self.API}/definitions/{first['id']}/deactivate")
+        self.assertIsNone(self.listed()["Paint"]["waiting_for"])
+        # And a new job can't be set to wait for it.
+        response = self.client.post_json(
+            f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Varnish", "blocked_by": first["id"]}
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_one_off_keeps_its_dates(self):
+        job = self.client.post_json(
+            f"{self.API}/one_off_jobs?home_id={self.home.id}", {"name": "Loft", "due_date": "2027-03-05"}
+        ).json()
+        deactivated = self.client.post(f"{self.API}/definitions/{job['id']}/deactivate").json()
+        self.assertEqual(deactivated["next_assigned_due_date"], "2027-03-05T23:59:00Z")
+        reactivated = self.client.post(f"{self.API}/definitions/{job['id']}/reactivate").json()
+        self.assertEqual(reactivated["next_assigned_due_date"], "2027-03-05T23:59:00Z")
+
+    def test_only_your_homes(self):
+        stranger = make_user("stranger")
+        response = ApiClient(stranger).post(f"{self.API}/definitions/{self.job.id}/deactivate")
+        self.assertEqual(response.status_code, 404)

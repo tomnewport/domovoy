@@ -1,5 +1,6 @@
 import type { HomeUpkeep } from '@/services/domovoy/stats'
 import type { RegularJobDefinition } from '@/stores/regular-job'
+import { memberColors, OVERFLOW_COLOR } from '@/utils/memberColors'
 
 export interface UpkeepStatus {
   label: string
@@ -63,4 +64,33 @@ export function overdueJobs(
   return definitions
     .filter((d) => d.home === homeId && d.next_assigned_due_date && due(d) < now.valueOf())
     .sort((a, b) => due(a) - due(b))
+}
+
+export interface UpkeepSegment {
+  id: number
+  label: string
+  points: number
+  color: string
+  isSelf: boolean
+}
+
+// Who earned the upkeep points of the last `days` days, in member-colour
+// order (by user id, as in the charts). Members are listed even with no
+// points; anyone who has since left only if they earned some.
+export function upkeepSegments(
+  upkeep: HomeUpkeep,
+  days: number,
+  memberIds: number[],
+  selfId: number | null
+): UpkeepSegment[] {
+  const colors = memberColors(memberIds)
+  return upkeep.contributors
+    .map((c) => ({
+      id: c.user_id,
+      label: c.user_id === selfId ? 'You' : c.name,
+      points: sum(c.daily_points.slice(-days)),
+      color: colors.get(c.user_id) ?? OVERFLOW_COLOR,
+      isSelf: c.user_id === selfId
+    }))
+    .filter((s) => s.points > 0 || memberIds.includes(s.id))
 }

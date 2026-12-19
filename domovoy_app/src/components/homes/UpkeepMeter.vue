@@ -1,46 +1,98 @@
 <script setup lang="ts">
-import type { UpkeepStatus } from '@/utils/upkeep'
+import { computed } from 'vue'
+import type { UpkeepSegment } from '@/utils/upkeep'
 
-// Upkeep as a filled bar, in its status colour, full at 100% of the ideal.
-const { ratio, status, label } = defineProps<{
-  ratio: number
-  status: UpkeepStatus | null
+// Upkeep as a bar, full at the ideal, split into each person's points in
+// their member colour (with a legend, so colour isn't the only key). Past
+// the ideal the bar fills and a tick marks where the ideal was.
+const { ideal, segments, label } = defineProps<{
+  ideal: number
+  segments: UpkeepSegment[]
   label: string
 }>()
+
+const total = computed(() => segments.reduce((a, s) => a + s.points, 0))
+const scale = computed(() => Math.max(ideal, total.value, 1))
+const filled = computed(() => (total.value / scale.value) * 100)
+const idealAt = computed(() =>
+  total.value > ideal && ideal > 0 ? (ideal / scale.value) * 100 : null
+)
+const percent = computed(() => (ideal > 0 ? Math.round((total.value / ideal) * 100) : 0))
 </script>
 <template>
-  <div
-    class="meter"
-    :class="`meter--${status?.color ?? 'success'}`"
-    role="meter"
-    :aria-valuenow="Math.round(ratio * 100)"
-    aria-valuemin="0"
-    aria-valuemax="100"
-    :aria-label="label"
-  >
-    <span class="meter__fill" :style="{ width: `${Math.min(100, ratio * 100)}%` }"></span>
+  <div>
+    <div
+      class="meter"
+      role="meter"
+      :aria-valuenow="percent"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-label="label"
+      :aria-valuetext="`${percent}% of the ideal: ${segments
+        .filter((s) => s.points > 0)
+        .map((s) => `${s.label} ${s.points}`)
+        .join(', ')}`"
+    >
+      <div class="meter__filled" :style="{ width: `${filled}%` }">
+        <span
+          v-for="segment in segments.filter((s) => s.points > 0)"
+          :key="segment.id"
+          class="meter__segment"
+          :style="{ flexGrow: segment.points, background: segment.color }"
+        ></span>
+      </div>
+      <span v-if="idealAt !== null" class="meter__ideal" :style="{ left: `${idealAt}%` }"></span>
+    </div>
+    <div class="meter__legend text-body-small" aria-hidden="true">
+      <span
+        v-for="segment in segments"
+        :key="segment.id"
+        class="d-inline-flex align-center ga-1"
+        :class="{ 'font-weight-bold': segment.isSelf }"
+      >
+        <span class="meter__dot" :style="{ background: segment.color }"></span>
+        {{ segment.label }} {{ segment.points }}
+      </span>
+    </div>
   </div>
 </template>
 <style scoped>
 .meter {
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: rgba(var(--meter-color), 0.2);
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.1);
 }
-.meter__fill {
-  display: block;
+.meter__filled {
+  display: flex;
+  gap: 2px;
   height: 100%;
-  border-radius: 4px;
-  background: rgb(var(--meter-color));
+  border-radius: 5px;
+  overflow: hidden;
 }
-.meter--success {
-  --meter-color: var(--v-theme-success);
+.meter__segment {
+  flex-basis: 0;
+  min-width: 3px;
 }
-.meter--warning {
-  --meter-color: var(--v-theme-warning);
+.meter__ideal {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: rgb(var(--v-theme-on-surface));
 }
-.meter--error {
-  --meter-color: var(--v-theme-error);
+.meter__legend {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin-top: 6px;
+}
+.meter__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 </style>

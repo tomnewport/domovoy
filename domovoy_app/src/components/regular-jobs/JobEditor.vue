@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useRegularJobStore, type EditJobDefinition, type Ruleset } from '@/stores/regular-job'
 import RulesEditor from './RulesEditor.vue'
 import OneOffJobForm from './OneOffJobForm.vue'
+import DeactivateJob from './DeactivateJob.vue'
 import { isOneOff } from './utils'
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +33,11 @@ const job = computed(() => {
   const jobId = typeof route.params.jobId === 'string' ? route.params.jobId : route.params.jobId[0]
   const job = regularJobStore.definitions.find((job) => job.id === parseInt(jobId))
   return job || null
+})
+// A job that leaves the list while open (deactivated) closes its editor.
+// (The button's own event can't do it: the editor is gone by then.)
+watch(job, (now, before) => {
+  if (before && !now) open.value = false
 })
 const criticality = ref<undefined | string>(job.value?.criticality)
 
@@ -167,6 +173,9 @@ async function saveRules(rules: Ruleset) {
               <v-expansion-panel-text><InstanceViewer :job-id="job.id" /></v-expansion-panel-text>
             </v-expansion-panel>
           </v-expansion-panels>
+          <div class="d-flex justify-end mt-4">
+            <DeactivateJob :job="job" @deactivated="open = false" />
+          </div>
         </v-container>
       </v-card>
     </template>
