@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import type { components } from '@/services/domovoy/schema.d.ts'
 import EditableItem from '@/components/common/EditableItem.vue'
+import HomeInvites from '@/components/homes/HomeInvites.vue'
+import { SHARING_OPTIONS } from '@/lookups/sharing'
 import { client, getHeaders } from '@/services/domovoy'
 import { apiErrorMessage } from '@/services/domovoy/errors'
 import { useHomesStore } from '@/stores/homes'
@@ -13,11 +16,13 @@ type Home = components['schemas']['HomeSchema']
 type MembershipChange = components['schemas']['UpdateMembershipRequest']
 
 // A home's name and description, who's in it, and the way to its jobs.
-// Members with edit access can change the home, and others' access and
-// whether they're given jobs; everyone chooses what they share themselves.
+// Members with edit access can change the home, invite people, remove
+// members, and change others' access and whether they're given jobs.
+// Everyone chooses what they share themselves, and can leave.
 const { home, currentUserId } = defineProps<{ home: Home; currentUserId: number | null }>()
 const homesStore = useHomesStore()
 const regularJobStore = useRegularJobStore()
+const router = useRouter()
 
 async function update(body: { name?: string; description?: string }) {
   const { response, error } = await client.PATCH('/api/homes/v1/homes/{home_id}', {
@@ -49,24 +54,6 @@ const members = computed(() =>
     }))
 )
 
-const SHARING = [
-  {
-    value: 'load',
-    title: 'Load only',
-    subtitle: 'How busy you are in each part of each day, as a percentage. No details.'
-  },
-  {
-    value: 'read',
-    title: 'Read-only',
-    subtitle: 'All your commitments, in all your homes, in full.'
-  },
-  {
-    value: 'write',
-    title: 'Read-write',
-    subtitle: 'As read-only, and they can change commitments in your single-person homes.'
-  }
-] as const
-
 const saving = ref<number | null>(null)
 async function changeMember(userId: number, body: MembershipChange) {
   saving.value = userId
@@ -92,6 +79,33 @@ async function changeMember(userId: number, body: MembershipChange) {
     saving.value = null
   }
 }
+// Removing someone, or leaving (yourself): asks first.
+const removing = ref<{ id: number; name: string; isSelf: boolean } | null>(null)
+const removeBusy = ref(false)
+async function remove() {
+  if (!removing.value) return
+  const { id, isSelf } = removing.value
+  removeBusy.value = true
+  try {
+    const { response, error } = await client.DELETE(
+      '/api/homes/v1/homes/{home_id}/members/{user_id}',
+      { params: { path: { home_id: home.id as number, user_id: id } }, headers: getHeaders() }
+    )
+    if (!response.ok) {
+      toast.error(apiErrorMessage(error, 'Could not do that'))
+      return
+    }
+    removing.value = null
+    if (isSelf) await router.push('/homes')
+    await homesStore.reloadHomes()
+    regularJobStore.reload() // their jobs have been handed on
+  } catch {
+    toast.error('Could not reach the server. Check your connection and try again.')
+  } finally {
+    removeBusy.value = false
+  }
+}
+
 const jobCount = computed(
   () => regularJobStore.definitions.filter((d) => d.home === home.id).length
 )
@@ -199,11 +213,22 @@ function initials(name: string) {
                   "
                 />
               </v-card-text>
+              <v-card-actions v-if="!member.isSelf">
+                <v-btn
+                  color="error"
+                  variant="text"
+                  prepend-icon="mdi-account-remove"
+                  @click="removing = member"
+                >
+                  Remove from home
+                </v-btn>
+              </v-card-actions>
             </v-card>
           </v-menu>
         </template>
       </v-list-item>
     </v-list>
+    <HomeInvites v-if="canEdit" :home-id="home.id as number" />
 
     <template v-if="mine && currentUserId !== null">
       <div class="text-title-medium mt-6">What you share here</div>
@@ -222,7 +247,7 @@ function initials(name: string) {
             })
         "
       >
-        <v-radio v-for="option in SHARING" :key="option.value" :value="option.value">
+        <v-radio v-for="option in SHARING_OPTIONS" :key="option.value" :value="option.value">
           <template #label>
             <div>
               <div>{{ option.title }}</div>
@@ -231,6 +256,35 @@ function initials(name: string) {
           </template>
         </v-radio>
       </v-radio-group>
+
+      <v-btn
+        class="mt-6"
+        color="error"
+        variant="tonal"
+        prepend-icon="mdi-exit-run"
+        @click="removing = { id: currentUserId, name: 'you', isSelf: true }"
+      >
+        Leave this home
+      </v-btn>
     </template>
+
+    <v-dialog :model-value="removing !== null" max-width="420" @update:model-value="removing = null">
+      <v-card v-if="removing">
+        <v-card-title>{{ removing.isSelf ? 'Leave this home?' : `Remove ${removing.name}?` }}</v-card-title>
+        <v-card-text>
+          {{ removing.isSelf ? 'Your' : 'Their' }} jobs here will be given to someone else, and
+          {{ removing.isSelf ? 'your' : 'their' }} holidays in this home are deleted. Past points
+          stay in the history.
+          <template v-if="removing.isSelf">To come back, you'll need a new invite.</template>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="removing = null">Cancel</v-btn>
+          <v-btn color="error" variant="flat" :loading="removeBusy" @click="remove">
+            {{ removing.isSelf ? 'Leave' : 'Remove' }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>

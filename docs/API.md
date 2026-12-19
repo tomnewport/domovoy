@@ -122,6 +122,33 @@ Body — `UpdateMembershipRequest`, all optional: `home_access` (`view`/`edit`),
 
 `200` → `MembershipSchema`. `404` if either of you isn't a member.
 
+### `DELETE /homes/{home_id}/members/{user_id}` — leave, or remove a member
+Your own user id leaves the home; anyone else's needs edit access. `400` if it
+would leave the home empty, or without a member with edit access. Their current
+jobs in the home are given to someone else, and their holidays in it deleted.
+
+### `POST /homes/{home_id}/invites` — make an invite link
+Needs edit access. Body — `CreateInviteRequest`: the new membership's
+`home_access` (default `view`), `job_assignment` (default true), the most
+`capacity_sharing` to ask for (default `load`), and `days_valid` (1–30,
+default 7). `200` → `CreatedInviteSchema`, including the `token` for the link
+`/join/{token}`. Only a SHA-256 of the token is stored, so it's never shown
+again.
+
+### `GET /homes/{home_id}/invites` — invites not used yet
+Needs edit access. Unused, unexpired, not withdrawn; newest first.
+
+### `DELETE /homes/{home_id}/invites/{invite_id}` — withdraw an invite
+
+### `GET /invites/{token}` — what an invite offers
+For the logged-in user: `InvitePreviewSchema` (home, who invited them, the
+settings, `already_member`). `404` once it has expired, been used or been
+withdrawn.
+
+### `POST /invites/{token}/accept` — join with an invite
+Body — `{ capacity_sharing }`: no more than the invite asks (`400`). Works once.
+`409` if already a member; `403` beyond 5 homes. `200` → the home.
+
 ### `GET /holidays` — list my holidays
 Those that haven't ended yet (a holiday runs to the end of its last day),
 earliest first; `?include_past=true` returns all of them.

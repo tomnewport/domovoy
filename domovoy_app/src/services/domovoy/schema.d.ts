@@ -122,7 +122,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove Member
+         * @description Leave a home (with your own user id), or remove someone else, which
+         *     needs edit access. A home can't be left empty, or without a member with
+         *     edit access. The member's current jobs in the home are handed on.
+         */
+        delete: operations["domovoy_apps_dmv_home_api_v1_api_remove_member"];
         options?: never;
         head?: never;
         /**
@@ -135,6 +141,91 @@ export interface paths {
          *     current jobs in the home to someone else.
          */
         patch: operations["domovoy_apps_dmv_home_api_v1_api_update_membership"];
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Invites
+         * @description The home's invites that can still be used, newest first. Needs edit access.
+         */
+        get: operations["domovoy_apps_dmv_home_api_v1_api_list_invites"];
+        put?: never;
+        /**
+         * Create Invite
+         * @description A link for someone to join the home, valid once for `days_valid` days.
+         *     Needs edit access. The token is only returned here.
+         */
+        post: operations["domovoy_apps_dmv_home_api_v1_api_create_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/homes/{home_id}/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Invite
+         * @description Withdraw an invite. Needs edit access.
+         */
+        delete: operations["domovoy_apps_dmv_home_api_v1_api_revoke_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Invite
+         * @description What joining with this invite would mean, for the logged-in user.
+         */
+        get: operations["domovoy_apps_dmv_home_api_v1_api_preview_invite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/homes/v1/invites/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invite
+         * @description Join the home, choosing what to share: no more than the invite asks.
+         */
+        post: operations["domovoy_apps_dmv_home_api_v1_api_accept_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/homes/v1/holidays": {
@@ -611,6 +702,122 @@ export interface components {
             job_assignment?: boolean | null;
             capacity_sharing?: components["schemas"]["CapacitySharing"] | null;
         };
+        /** CreatedInviteSchema */
+        CreatedInviteSchema: {
+            /** ID */
+            id?: number | null;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Token */
+            token: string;
+        };
+        /**
+         * CreateInviteRequest
+         * @description The settings the new member's membership will have. They can choose to
+         *     share less than `capacity_sharing`, never more.
+         */
+        CreateInviteRequest: {
+            /** @default view */
+            home_access: components["schemas"]["HomeAccess"];
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /** @default load */
+            capacity_sharing: components["schemas"]["CapacitySharing"];
+            /**
+             * Days Valid
+             * @default 7
+             */
+            days_valid: number;
+        };
+        /** InviteSchema */
+        InviteSchema: {
+            /** ID */
+            id?: number | null;
+            /**
+             * Home Access
+             * @default view
+             */
+            home_access: string;
+            /**
+             * Job Assignment
+             * @default true
+             */
+            job_assignment: boolean;
+            /**
+             * Capacity Sharing
+             * @default load
+             */
+            capacity_sharing: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** InvitePreviewSchema */
+        InvitePreviewSchema: {
+            /** Home Id */
+            home_id: number;
+            /** Home Name */
+            home_name: string;
+            /** Invited By */
+            invited_by: string;
+            home_access: components["schemas"]["HomeAccess"];
+            /** Job Assignment */
+            job_assignment: boolean;
+            capacity_sharing: components["schemas"]["CapacitySharing"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Already Member */
+            already_member: boolean;
+        };
+        /** HomeOnlySchema */
+        HomeOnlySchema: {
+            /** ID */
+            id?: number | null;
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+        };
+        /** AcceptInviteRequest */
+        AcceptInviteRequest: {
+            capacity_sharing: components["schemas"]["CapacitySharing"];
+        };
         /** HolidaySchema */
         HolidaySchema: {
             /** ID */
@@ -628,15 +835,6 @@ export interface components {
              */
             to_date: string;
             membership: components["schemas"]["MembershipWithHomeSchema"];
-        };
-        /** HomeOnlySchema */
-        HomeOnlySchema: {
-            /** ID */
-            id?: number | null;
-            /** Name */
-            name: string;
-            /** Description */
-            description?: string | null;
         };
         /** MembershipWithHomeSchema */
         MembershipWithHomeSchema: {
@@ -1238,6 +1436,27 @@ export interface operations {
             };
         };
     };
+    domovoy_apps_dmv_home_api_v1_api_remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     domovoy_apps_dmv_home_api_v1_api_update_membership: {
         parameters: {
             query?: never;
@@ -1261,6 +1480,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MembershipSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_list_invites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_create_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInviteSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_revoke_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                home_id: number;
+                invite_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_preview_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_home_api_v1_api_accept_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOnlySchema"];
                 };
             };
         };

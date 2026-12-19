@@ -52,6 +52,12 @@ const router = createRouter({
       meta: { bottomNav: 2 }
     },
     {
+      path: '/join/:token',
+      name: 'join',
+      component: () => import('@/views/JoinHomeView.vue'),
+      meta: { bottomNav: false }
+    },
+    {
       path: '/register',
       name: 'register',
       component: () => import('@/views/RegisterView.vue'),

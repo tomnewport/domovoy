@@ -628,6 +628,15 @@ class JobAccessTests(TestCase):
         self.assertEqual(self.alices.next_assigned_to, self.bob)
 
 
+    def test_leaving_hands_on_current_jobs(self, *_):
+        response = ApiClient(self.alice).delete(
+            f"/api/homes/v1/homes/{self.home.id}/members/{self.alice.id}"
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.alices.refresh_from_db()
+        self.assertEqual(self.alices.next_assigned_to, self.bob)
+
+
 class BeforeMidnightTests(SimpleTestCase):
     """Deadlines are 23:59 London time, stored as UTC."""
 

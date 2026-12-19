@@ -72,6 +72,7 @@ History-mode routes. Most carry a `meta.bottomNav` index for the bottom menu.
 | `/homes/:homeId/jobs` | `HomeJobsView` | Jobs in a home |
 | `/homes/:homeId/jobs/:jobId` | `HomeJobsView` | A single job |
 | `/profile` | `ProfileView` | Your own progress, activity and holidays (tabs; `?tab=activity` / `?tab=holidays`) |
+| `/join/:token` | `JoinHomeView` | Join a home with an invite link. Opened logged out, the invite is remembered (`utils/pendingInvite.ts`) and an email-link login returns to it |
 | `/register` | `RegisterView` | Sign up |
 | `/auth_link/:emailB64/:emailCode` | `AuthLinkLogin` | Magic-link landing page |
 | `/auth_link/error` | `AuthLinkError` | Magic-link failure page |
@@ -86,7 +87,8 @@ Grouped by domain:
   `HomeSummaryCard` per home; a home's page has `HomeOverview` (`HomeUpkeep`:
   points done against the home's ideal, per period and per week; job, on-time
   and overdue tiles; `HomeStandings`: who did what, with the points race) and
-  `HomeSettings` (name, description, members, link to the jobs). Also
+  `HomeSettings` (name, description, members and their access, invites via
+  `HomeInvites`, what you share, leaving; link to the jobs). Also
   `UpkeepMeter` (the upkeep bar, split into each person's points in their
   member colour, with a legend; `upkeepSegments` in `utils/upkeep.ts`),
   `CreateHome`, and `HomeJobList` (the home's regular jobs, then deactivated

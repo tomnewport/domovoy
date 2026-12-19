@@ -5,7 +5,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
-from domovoy.apps.dmv_home.models import HomeAccess, Holiday, Home, Membership
+from domovoy.apps.dmv_home.models import HomeAccess, HomeInvite, Holiday, Home, Membership
 from domovoy.testing import ApiClient, make_user
 
 
@@ -159,6 +159,101 @@ class MembershipAccessTests(TestCase):
         stranger = make_user("dave")
         self.assertEqual(self.member(stranger, self.bob, capacity_sharing="read").status_code, 404)
         self.assertEqual(self.member(self.alice, self.carol, home_access="edit").status_code, 404)
+
+
+class InviteTests(TestCase):
+    """Joining a home with an invite link, leaving it and removing members."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice, cls.bob, cls.carol = make_user("alice"), make_user("bob"), make_user("carol")
+        cls.home = Home.objects.create(name="Flat")
+        Membership.objects.create(user=cls.alice, home=cls.home, home_access=HomeAccess.EDIT)
+        Membership.objects.create(user=cls.bob, home=cls.home)  # view
+
+    def invite(self, by=None, **settings):
+        return ApiClient(by or self.alice).post_json(
+            f"/api/homes/v1/homes/{self.home.id}/invites", settings
+        )
+
+    def accept(self, token, user=None, sharing="load"):
+        return ApiClient(user or self.carol).post_json(
+            f"/api/homes/v1/invites/{token}/accept", {"capacity_sharing": sharing}
+        )
+
+    def test_join_with_the_invites_settings(self):
+        response = self.invite(home_access="edit", job_assignment=False, capacity_sharing="read")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        token = response.json()["token"]
+        preview = ApiClient(self.carol).get(f"/api/homes/v1/invites/{token}").json()
+        self.assertEqual(
+            {k: preview[k] for k in ("home_name", "invited_by", "home_access", "capacity_sharing")},
+            {"home_name": "Flat", "invited_by": "Alice", "home_access": "edit", "capacity_sharing": "read"},
+        )
+        self.assertFalse(preview["already_member"])
+        self.assertEqual(self.accept(token, sharing="read").json()["id"], self.home.id)
+        joined = Membership.objects.get(user=self.carol, home=self.home)
+        self.assertEqual(
+            (joined.home_access, joined.job_assignment, joined.capacity_sharing),
+            ("edit", False, "read"),
+        )
+
+    def test_share_less_than_asked_but_not_more(self):
+        token = self.invite(capacity_sharing="read").json()["token"]
+        self.assertEqual(self.accept(token, sharing="write").status_code, 400)
+        self.assertEqual(self.accept(token, sharing="load").status_code, 200)
+        self.assertEqual(Membership.objects.get(user=self.carol).capacity_sharing, "load")
+
+    def test_works_once(self):
+        token = self.invite().json()["token"]
+        self.assertEqual(self.accept(token).status_code, 200)
+        self.assertEqual(self.accept(token, user=make_user("dave")).status_code, 404)
+
+    def test_expired_and_withdrawn_invites_dont_work(self):
+        expired = self.invite().json()
+        HomeInvite.objects.filter(id=expired["id"]).update(expires_at=timezone.now())
+        self.assertEqual(self.accept(expired["token"]).status_code, 404)
+        withdrawn = self.invite().json()
+        url = f"/api/homes/v1/homes/{self.home.id}/invites"
+        self.assertEqual([i["id"] for i in ApiClient(self.alice).get(url).json()], [withdrawn["id"]])
+        self.assertEqual(ApiClient(self.alice).delete(f"{url}/{withdrawn['id']}").status_code, 200)
+        self.assertEqual(self.accept(withdrawn["token"]).status_code, 404)
+        self.assertEqual(ApiClient(self.alice).get(url).json(), [])
+
+    def test_only_edit_access_invites(self):
+        self.assertEqual(self.invite(by=self.bob).status_code, 403)
+        url = f"/api/homes/v1/homes/{self.home.id}/invites"
+        self.assertEqual(ApiClient(self.bob).get(url).status_code, 403)
+        self.assertEqual(ApiClient(self.carol).get(url).status_code, 404)
+
+    def test_the_token_isnt_stored(self):
+        token = self.invite().json()["token"]
+        self.assertFalse(HomeInvite.objects.filter(token_hash=token).exists())
+        self.assertNotIn(token, str(list(HomeInvite.objects.values())))
+
+    def test_members_cant_join_twice_or_beyond_the_cap(self):
+        token = self.invite().json()["token"]
+        self.assertEqual(self.accept(token, user=self.bob).status_code, 409)
+        for i in range(5):
+            Membership.objects.create(user=self.carol, home=Home.objects.create(name=f"H{i}"))
+        self.assertEqual(self.accept(token).status_code, 403)
+
+    def leave(self, by, whom):
+        return ApiClient(by).delete(f"/api/homes/v1/homes/{self.home.id}/members/{whom.id}")
+
+    def test_leave_and_remove(self):
+        carol_m = Membership.objects.create(user=self.carol, home=self.home)
+        self.assertEqual(self.leave(self.bob, self.carol).status_code, 403)  # view access
+        self.assertEqual(self.leave(self.bob, self.bob).status_code, 200)  # leaving
+        self.assertEqual(self.leave(self.alice, self.carol).status_code, 200)  # removing
+        self.assertFalse(Membership.objects.filter(id=carol_m.id).exists())
+        # Alice is now alone: the home can't be left empty.
+        self.assertEqual(self.leave(self.alice, self.alice).status_code, 400)
+
+    def test_the_last_editor_cant_leave(self):
+        self.assertEqual(self.leave(self.alice, self.alice).status_code, 400)
+        Membership.objects.filter(user=self.bob).update(home_access=HomeAccess.EDIT)
+        self.assertEqual(self.leave(self.alice, self.alice).status_code, 200)
 
 
 class MembershipAccessMigrationTests(TransactionTestCase):

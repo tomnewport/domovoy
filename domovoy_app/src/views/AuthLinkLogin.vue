@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import API from '@/services/domovoy'
 import { onMounted } from 'vue'
 import AuthLayout from '@/components/auth/AuthLayout.vue'
+import { takePendingInvitePath } from '@/utils/pendingInvite'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,7 +21,8 @@ onMounted(async () => {
       throw new Error('Link failed')
     }
     await sessionStore.setSessionId(result.data)
-    router.replace({ path: '/' })
+    // Back to an invite opened before logging in, if there was one.
+    router.replace({ path: takePendingInvitePath() ?? '/' })
   } catch (err) {
     console.error(err)
     router.replace({ path: '/auth_link/error' })

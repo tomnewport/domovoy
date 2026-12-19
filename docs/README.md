@@ -7,7 +7,7 @@ quickstart, then dive into the area you need:
 | Doc | What's in it |
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System overview, backend layout, the rules engine, the assignment & scoring algorithm, auth/hashcash, and the deployment picture. |
-| [DATA_MODEL.md](DATA_MODEL.md) | All six models, their fields and relationships, and key methods. |
+| [DATA_MODEL.md](DATA_MODEL.md) | All the models, their fields and relationships, and key methods. |
 | [DEPLOY_GCP.md](DEPLOY_GCP.md) | The GCP deployment (Cloud Run, Firebase Hosting, Neon): one-time setup, verifying, login links in Cloud Logging, cutover and rollback. |
 | [DATABASE.md](DATABASE.md) | Configuring SQLite vs Postgres (`domovoy_database_url`) and moving existing data from SQLite to Postgres. |
 | [API.md](API.md) | The full REST API: every endpoint, its auth mode, and request/response shapes. |

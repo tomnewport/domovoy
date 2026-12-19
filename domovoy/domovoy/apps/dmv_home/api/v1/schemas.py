@@ -2,9 +2,16 @@ from datetime import datetime
 from typing import Optional
 
 from ninja import Schema, ModelSchema
-from pydantic import constr
+from pydantic import Field, constr
 
-from domovoy.apps.dmv_home.models import CapacitySharing, Home, HomeAccess, Membership, Holiday
+from domovoy.apps.dmv_home.models import (
+    CapacitySharing,
+    Home,
+    HomeAccess,
+    HomeInvite,
+    Membership,
+    Holiday,
+)
 
 from domovoy.apps.dmv_user.api.v1.schemas import UserSchema
 
@@ -70,3 +77,46 @@ class CreateHolidaySchema(Schema):
     from_date: datetime
     to_date: datetime
     note: constr(max_length=256)
+
+
+class CreateInviteRequest(Schema):
+    """The settings the new member's membership will have. They can choose to
+    share less than `capacity_sharing`, never more."""
+
+    home_access: HomeAccess = HomeAccess.VIEW
+    job_assignment: bool = True
+    capacity_sharing: CapacitySharing = CapacitySharing.LOAD
+    days_valid: int = Field(7, ge=1, le=30)
+
+
+class InviteSchema(ModelSchema):
+    class Meta:
+        model = HomeInvite
+        fields = [
+            "id",
+            "home_access",
+            "job_assignment",
+            "capacity_sharing",
+            "created_at",
+            "expires_at",
+        ]
+
+
+class CreatedInviteSchema(InviteSchema):
+    # Only ever returned here: the server keeps a hash of it.
+    token: str
+
+
+class InvitePreviewSchema(Schema):
+    home_id: int
+    home_name: str
+    invited_by: str
+    home_access: HomeAccess
+    job_assignment: bool
+    capacity_sharing: CapacitySharing
+    expires_at: datetime
+    already_member: bool
+
+
+class AcceptInviteRequest(Schema):
+    capacity_sharing: CapacitySharing

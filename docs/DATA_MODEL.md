@@ -1,6 +1,6 @@
 # Data model reference
 
-The backend has six models across three apps. All persistence is via the Django
+The backend has seven models across three apps. All persistence is via the Django
 ORM (SQLite today). This describes the schema **as it is today**; see
 [ARCHITECTURE.md](ARCHITECTURE.md) for how the behaviour around these models
 works.
@@ -17,7 +17,7 @@ DmvUser ──< Membership >── Home ──< RegularJobDefinition ──< Reg
 - A **User** belongs to many **Homes** through **Membership** (which carries
   their score).
 - A **Membership** can have many **Holidays**.
-- A **Home** has many **Regular Job Definitions**.
+- A **Home** has many **Regular Job Definitions**, and **Home Invites**.
 - Each completion of a job is a **Regular Job Instance**.
 
 ---
@@ -72,6 +72,20 @@ A user's place in a home and their running score.
 
 Method: `filter_available_dates(candidates)` — yields only candidate dates that
 don't fall inside one of the member's holidays.
+
+## `dmv_home.HomeInvite`
+
+A link to join a home, usable once until it expires or is withdrawn.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `home`, `created_by` | FK | |
+| `token_hash` | char(64), unique | SHA-256 of the token. The token itself is only returned when the invite is made. |
+| `home_access`, `job_assignment` | as on `Membership` | The new membership's settings |
+| `capacity_sharing` | as on `Membership` | The most the new member is asked to share; they can choose less |
+| `created_at`, `expires_at` | datetime | |
+| `used_by`, `used_at` | FK, datetime, nullable | Set when someone joins with it |
+| `revoked_at` | datetime, nullable | Set when withdrawn |
 
 ## `dmv_home.Holiday`
 
