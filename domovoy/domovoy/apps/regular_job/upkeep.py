@@ -16,6 +16,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from domovoy.apps.dmv_home.models import Home
+from domovoy.apps.regular_job.cycle import scheduled_dates
 from domovoy.apps.regular_job.models import JobKind, RegularJobDefinition, RegularJobInstance
 from domovoy.apps.regular_job.rules import Ruleset
 
@@ -25,23 +26,10 @@ SIMULATED_DAYS = 2 * 364
 
 
 def occurrences_per_week(rules: Ruleset, start: Optional[date] = None) -> float:
-    """How often the rules schedule a job, on average, if each occurrence is
-    done on its due date (as the next one is then counted from it)."""
-    if not rules.rules:
-        return 0.0
-    start = start or timezone.now().date()
-    end = start + timedelta(days=SIMULATED_DAYS)
-
-    def after(day: date) -> Optional[date]:
-        # The next date the rules allow after `day`. A calendar-only rule
-        # ("every Monday") matches the day itself again, so skip that.
-        return next((d for d in rules.find(day) if d > day), None)
-
-    occurrences = []
-    occurrence = after(start)
-    while occurrence is not None and occurrence <= end:
-        occurrences.append(occurrence)
-        occurrence = after(occurrence)
+    """How often the rules schedule a job, on average over the year (so a
+    summer-only job counts its winter break), if each occurrence is done on
+    its due date (as the next one is then counted from it)."""
+    occurrences = scheduled_dates(rules, start, SIMULATED_DAYS)
     if len(occurrences) < 2:
         return len(occurrences) / (SIMULATED_DAYS / 7)
     # The average gap between occurrences, which doesn't depend on where the

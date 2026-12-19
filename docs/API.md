@@ -135,7 +135,8 @@ All endpoints require a **session key** and are scoped to the caller's homes.
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,
 or a user id).
 `200` → `list[RegularJobDefinitionSchema]` (the full job incl. `rules`,
-the `next_assigned_*` scheduling fields; `kind`, `blocked_by`,
+the `next_assigned_*` scheduling fields; `cycle_days`, the usual gap between
+scheduled dates; `kind`, `blocked_by`,
 and `waiting_for`: the id of the one-off job this one is still waiting for, or
 `null`). One-off jobs that have been done are left out.
 

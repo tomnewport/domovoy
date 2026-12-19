@@ -95,7 +95,10 @@ Grouped by domain:
   Classic (`TodoItemClassic`, grouped by how pressing each job is) and
   Simple (`TodoItem`: Yours, Up for grabs, then folded Coming up and Not
   scheduled; each row a name, when and whose, and its points). Tapping a
-  job opens its `CompleteJobCard`. The toolbar's + opens `OneOffJobForm`, the
+  job opens its `CompleteJobCard`. In "What to do now" order, overdue jobs
+  are ranked by how many of their cycles late they are (`cyclesLate` /
+  `byPriority` in `regular-jobs/utils.ts`: a weekly job a week late counts
+  the same as a yearly job a year late), and the rest by due date. The toolbar's + opens `OneOffJobForm`, the
   short form for a one-off job (also used to edit one, from its card); one-off
   jobs wear `ONE_OFF_ICON` in both layouts (`regular-jobs/utils.ts`, which
   also classifies them: coming up while waiting or before their start date).

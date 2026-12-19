@@ -1058,3 +1058,87 @@ class RemoveBonusesMigrationTests(TransactionTestCase):
         # No bonuses there: nothing changes.
         self.assertEqual(scores("Elsewhere"), {"alice": 6, "bob": 0})
         self.assertEqual(Home.objects.get(name="Elsewhere").base_score, 40)
+
+
+class CycleTests(TestCase):
+    """A job's cycle: the usual gap between scheduled dates, in season."""
+
+    START = date(2026, 1, 5)  # a Monday
+
+    def cycle(self, *rules):
+        from domovoy.apps.regular_job.cycle import cycle_days
+
+        return cycle_days(Ruleset(rules=list(rules)), start=self.START)
+
+    def test_cycles_from_rules(self):
+        weekday = lambda *days: RuleCalendar(query=CalendarQuery.WEEKDAY_NAME, match=list(days))  # noqa: E731
+        months = lambda *names: RuleCalendar(query=CalendarQuery.MONTH_NAME, match=list(names))  # noqa: E731
+        self.assertEqual(self.cycle(RuleDelay(days=1)), 1)
+        self.assertEqual(self.cycle(RuleDelay(weeks=1)), 7)
+        self.assertEqual(self.cycle(RuleDelay(weeks=2)), 14)
+        self.assertAlmostEqual(self.cycle(RuleDelay(months=1)), 30.4, places=0)
+        self.assertAlmostEqual(self.cycle(RuleCalendar(query=CalendarQuery.MONTH_AND_DAY, match=["03-01"])), 365, places=0)
+        # Twice a week, and five times a week: the week's own pattern counts.
+        self.assertAlmostEqual(self.cycle(weekday("Saturday", "Sunday")), 3.5, places=1)
+        self.assertAlmostEqual(
+            self.cycle(weekday("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")), 1.4, places=1
+        )
+        # Weekly, but only in the summer: still weekly, the winter break left out.
+        self.assertEqual(self.cycle(RuleDelay(weeks=1), months("June", "July", "August")), 7)
+        # No rules, or rules that never match: no cycle.
+        self.assertIsNone(self.cycle())
+        self.assertIsNone(self.cycle(RuleCalendar(query=CalendarQuery.MONTH_AND_DAY, match=["02-30"])))
+
+    def test_kept_up_to_date_on_save(self):
+        home = Home.objects.create(name="Flat")
+        weekly = Ruleset(rules=[RuleDelay(weeks=1)]).model_dump(mode="json")
+        job = RegularJobDefinition.objects.create(
+            home=home, name="Bins", value_min=1, value_max=1, value_default=1, rules=weekly
+        )
+        self.assertEqual(job.cycle_days, 7)
+        job = RegularJobDefinition.objects.get(id=job.id)
+        job.rules = Ruleset(rules=[RuleDelay(days=1)]).model_dump(mode="json")
+        job.save(update_fields=["rules"])
+        self.assertEqual(RegularJobDefinition.objects.get(id=job.id).cycle_days, 1)
+        # Saving without changing the rules doesn't run the simulation.
+        job = RegularJobDefinition.objects.get(id=job.id)
+        with mock.patch("domovoy.apps.regular_job.models.cycle_days") as simulate:
+            job.name = "Bins out"
+            job.save()
+        simulate.assert_not_called()
+        # Through the API, as the app edits rules.
+        alice = make_user("alice")
+        Membership.objects.create(user=alice, home=home)
+        response = ApiClient(alice).patch_json(
+            f"/api/regular_jobs/v1/definitions/{job.id}", {"rules": {"rules": [{"rule": "delay:v1", "weeks": 2}]}}
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertEqual(response.json()["cycle_days"], 14)
+
+
+class CycleMigrationTests(TransactionTestCase):
+    """Migration 0006 works out the cycle of jobs that already exist."""
+
+    def migrate(self, targets):
+        executor = MigrationExecutor(connection)
+        executor.migrate(targets)
+        return executor.loader.project_state(targets).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_existing_jobs_get_a_cycle(self):
+        homes = ("dmv_home", "0003_remove_home_overdue_bounty")
+        apps = self.migrate([("regular_job", "0005_remove_regularjobinstance_bonus"), homes])
+        Home = apps.get_model("dmv_home", "Home")
+        Job = apps.get_model("regular_job", "RegularJobDefinition")
+        home = Home.objects.create(name="Flat")
+        common = dict(home=home, value_min=1, value_max=1, value_default=1)
+        weekly = Job.objects.create(name="Bins", rules={"rules": [{"rule": "delay:v1", "weeks": 1}]}, **common)
+        none = Job.objects.create(name="Shelf", rules={}, **common)
+
+        apps = self.migrate([("regular_job", "0006_cycle_days"), homes])
+        Job = apps.get_model("regular_job", "RegularJobDefinition")
+        self.assertEqual(Job.objects.get(id=weekly.id).cycle_days, 7)
+        self.assertIsNone(Job.objects.get(id=none.id).cycle_days)
