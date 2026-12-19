@@ -62,7 +62,9 @@ overdue jobs) and `tiles.ts` (comparisons with the period before, for
 
 ## Routing (`src/router/index.ts`)
 
-History-mode routes. Most carry a `meta.bottomNav` index for the bottom menu.
+History-mode routes. Each carries `meta.nav`: the navigation entry it belongs
+to (`tasks`, `homes`, `profile`), or `false` for pages shown without
+navigation. `src/router/meta.d.ts` types it.
 
 | Path | View | Purpose |
 | --- | --- | --- |
@@ -126,7 +128,10 @@ Grouped by domain:
   `UserDisplay` (`DUserDisplay`), `DateDisplay` (`DDateDisplay`),
   `HomeDisplay` (`DHomeDisplay`), `EditableItem` (`DEditableItem`); and
   `StatTiles`, the grid of headline numbers on Profile and a home's overview.
-- **`layout/`** — `BottomMenu` (the mobile bottom navigation).
+- **`layout/`** — the navigation. `destinations.ts` lists the entries and
+  `useDestinations` returns those to show; `BottomMenu` shows them as a bar
+  at the bottom on phones, `SideRail` as a rail down the left from tablet
+  width (Vuetify's `md` breakpoint). `App.vue` picks between them.
 
 ## Theming & app shell
 
