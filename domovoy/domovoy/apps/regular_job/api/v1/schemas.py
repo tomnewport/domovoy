@@ -1,10 +1,14 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from ninja import ModelSchema, Schema
+from ninja import Field, ModelSchema, Schema
 
-from domovoy.apps.regular_job.models import RegularJobDefinition, CriticalityLevel, RegularJobInstance
-from pydantic import constr
+from domovoy.apps.regular_job.models import (
+    CriticalityLevel,
+    RegularJobDefinition,
+    RegularJobInstance,
+)
+from pydantic import constr, model_validator
 
 from domovoy.apps.regular_job.rules import Ruleset, RuleComputeResult
 from domovoy.apps.regular_job.stats import HomeStatistics
@@ -41,16 +45,26 @@ class RegularJobInstanceSchema(ModelSchema):
 class RegularJobDefinitionSchema(ModelSchema):
     rules: Ruleset
     bonus: int
+    # The one-off job that has to be done before this one can be, while it
+    # hasn't been; null once it has (or if there's none).
+    waiting_for: Optional[int]
 
     @staticmethod
     def resolve_bonus(obj):
         return obj.bonus
+
+    @staticmethod
+    def resolve_waiting_for(obj):
+        prerequisite = obj.waiting_for
+        return prerequisite.id if prerequisite else None
 
     class Meta:
         model = RegularJobDefinition
         fields = [
             "id",
             "home",
+            "kind",
+            "blocked_by",
             "name",
             "description",
             "open_for_days",
@@ -91,6 +105,27 @@ class CreateRegularJobInstanceRequest(Schema):
     # with and the claim is refused with 409. A repeated or retried claim
     # can't count twice. Omitted: complete whatever occurrence is current.
     assigned_at: Optional[datetime] = None
+
+
+class OneOffJobRequest(Schema):
+    """A one-off job, as created or edited. Anyone in the home can do it."""
+
+    name: constr(strip_whitespace=True, min_length=1, max_length=128)
+    description: constr(max_length=1000) = ""
+    value: int = Field(60, ge=0, le=1000)  # points for doing it
+    priority: CriticalityLevel = CriticalityLevel.MEDIUM
+    # Optional dates (in the home's time): it shows as coming up until the
+    # start date, and is overdue after the deadline.
+    start_date: Optional[date] = None
+    due_date: Optional[date] = None
+    # Another one-off job in the same home that has to be done first.
+    blocked_by: Optional[int] = None
+
+    @model_validator(mode="after")
+    def deadline_after_start(self):
+        if self.start_date and self.due_date and self.due_date < self.start_date:
+            raise ValueError("The deadline can't be before the start date")
+        return self
 
 
 class RegularJobDefinitionEditSchema(Schema):

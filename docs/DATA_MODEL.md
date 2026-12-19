@@ -86,12 +86,17 @@ A date range a member is unavailable.
 
 ## `regular_job.RegularJobDefinition`
 
-A recurring chore, including its schedule rules and its *currently scheduled*
-assignment.
+A chore and its *currently scheduled* occurrence. Most are **regular**: they
+repeat by their rules, and the assignment engine picks who and when. A
+**one-off** job (`kind="one_off"`) is done once, by anyone: it has no rules or
+assignee, its start date and deadline are set by hand, and once it has a
+completion it's finished (and left out of `GET /definitions`).
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `home` | FK → Home (CASCADE) | `related_name="regular_jobs"` |
+| `kind` | char(8): `regular`/`one_off` (def `regular`) | See above |
+| `blocked_by` | FK → self (SET_NULL, nullable) | One-off only: another one-off job in the same home that has to be done first. `related_name="unblocks"` |
 | `name` | char(128) | |
 | `description` | text, nullable | |
 | `value_min` / `value_max` / `value_default` | uint16 | Point range awarded on completion |
@@ -104,7 +109,10 @@ assignment.
 | `next_assigned_start_date` | datetime, nullable | Earliest the assignee can start |
 | `next_assigned_due_date` | datetime, nullable | Deadline |
 
-Computed properties: `days_overdue`, `bonus` (overdue incentive). Key methods:
+Computed properties: `days_overdue`, `bonus` (overdue incentive),
+`is_one_off`, `is_finished` (a one-off job with a completion), `waiting_for`
+(the unfinished prerequisite, if any). `adjust()` leaves one-off jobs alone.
+Key methods:
 `assign()` (compute the next assignee/date — the dice lottery), `claim(user,
 value)` (record completion, re-normalise scores, re-assign), `adjust()`
 (recompute the current assignment, e.g. after a rules edit), `snooze_options()`,

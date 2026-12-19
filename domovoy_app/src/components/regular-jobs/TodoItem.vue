@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { RegularJobDefinition } from '@/stores/regular-job'
+import { useRegularJobStore, type RegularJobDefinition } from '@/stores/regular-job'
 import { formatNaturalDateInline } from '@/utils/dates'
-import { JobClassification } from './utils'
+import { isOneOff, JobClassification, ONE_OFF_ICON } from './utils'
 
 // One job on the task list: its name, one line of when and whose, and what
 // it's worth. Tapping it opens its card, where it's marked done (jobs are
@@ -21,6 +21,9 @@ const {
   showDate?: 'due' | 'assigned'
   onOpen: () => void
 }>()
+const jobStore = useRegularJobStore()
+const oneOff = computed(() => isOneOff(job))
+
 // What doing it earns you now: the usual points, plus the bonus for
 // picking up someone else's late job.
 const points = computed(() => job.value_default + (!mine && job.bonus ? job.bonus : 0))
@@ -30,6 +33,21 @@ const natural = (iso: string) => formatNaturalDateInline(new Date(iso))
 // One line: when, and whose if not yours. A status is an icon and a word.
 const line = computed(() => {
   const due = job.next_assigned_due_date
+  if (oneOff.value) {
+    const prerequisite = job.waiting_for
+      ? jobStore.definitions.find((d) => d.id === job.waiting_for)
+      : null
+    if (job.waiting_for)
+      return {
+        icon: 'mdi-lock-outline',
+        color: null,
+        text: `Waiting for ${prerequisite?.name ?? 'another job'}`
+      }
+    const start = job.next_assigned_start_date
+    if (start && new Date(start) > new Date())
+      return { icon: null, color: null, text: `Starts ${natural(start)}` }
+    if (!due) return { icon: null, color: null, text: 'No deadline' }
+  }
   if (classification === JobClassification.UNSCHEDULED)
     return { icon: null, color: null, text: 'Not scheduled' }
   if (showDate === 'assigned' && job.next_assigned_date)
@@ -54,7 +72,17 @@ const line = computed(() => {
 </script>
 <template>
   <v-list-item class="todo-item" @click="onOpen()">
-    <v-list-item-title class="todo-item__title">{{ job.name }}</v-list-item-title>
+    <v-list-item-title class="todo-item__title">
+      <v-icon
+        v-if="oneOff"
+        :icon="ONE_OFF_ICON"
+        color="primary"
+        size="16"
+        class="todo-item__kind"
+        aria-hidden="true"
+      />
+      <span v-if="oneOff" class="d-sr-only">One-off job: </span>{{ job.name }}
+    </v-list-item-title>
     <v-list-item-subtitle>
       <v-icon
         v-if="line.icon"
@@ -79,6 +107,10 @@ const line = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.todo-item__kind {
+  vertical-align: -2px;
+  margin-right: 4px;
 }
 .todo-item__status {
   vertical-align: -2px;

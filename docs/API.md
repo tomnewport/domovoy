@@ -135,7 +135,9 @@ All endpoints require a **session key** and are scoped to the caller's homes.
 Query params: `home_id` (optional filter), `assignee` (`"*"` for any assignee,
 or a user id).
 `200` → `list[RegularJobDefinitionSchema]` (the full job incl. `rules`,
-computed `bonus`, and `next_assigned_*` scheduling fields).
+computed `bonus`, and `next_assigned_*` scheduling fields; `kind`, `blocked_by`,
+and `waiting_for`: the id of the one-off job this one is still waiting for, or
+`null`). One-off jobs that have been done are left out.
 
 > The `assignee` filter currently references a non-existent field and will raise
 > `FieldError` — see issue #13.
@@ -149,6 +151,29 @@ jobs per home**. The first assignment is computed via `adjust()`. `200` (no body
 Body — `RegularJobDefinitionEditSchema` (all fields optional: `name`,
 `description`, `open_for_days`, `criticality`, `rules`, value fields). If `rules`
 change, the assignment is recomputed. `200` → `RegularJobDefinitionSchema`.
+`400` for a one-off job (edit those with `PATCH /one_off_jobs/{id}`).
+
+### `POST /one_off_jobs` — set up a one-off job
+A job done once, by anyone in the home. Query param `home_id` (`404` if it isn't
+yours). Body — `OneOffJobRequest`:
+- `name` (1–128), `description` (≤ 1000, default empty);
+- `value`: points, 0–1000, default **60** (stored as min = max = default);
+- `priority`: `L`/`M`/`H`, default **`M`** (stored as `criticality`);
+- `start_date`, `due_date` (optional dates, in the home's time: from 00:00 on
+  the start date, due by 23:59 on the deadline; a deadline before the start is
+  `422`);
+- `blocked_by` (optional): another one-off job in the same home, not yet done,
+  that has to be done first; `400` otherwise.
+
+It has no rules or assignee, no overdue bonus, and is never rescheduled.
+Limited to 500 jobs per home with the regular ones. `200` →
+`RegularJobDefinitionSchema`.
+
+### `PATCH /one_off_jobs/{job_id}` — change a one-off job
+Same body as creating it (every field, replacing the old values). `blocked_by`
+can't make jobs wait for each other in a circle (`400`); a link to a job that's
+since been done can be kept. `409` once the job has been done, `400` if it isn't a
+one-off job. `200` → `RegularJobDefinitionSchema`.
 
 ### `GET /definitions/{definition_id}/instances` — completion history
 `200` → `list[RegularJobInstanceSchema]` (each completion: who, value, and the
@@ -167,7 +192,8 @@ Body — `CreateRegularJobInstanceRequest`:
 
 Awards points (plus overdue bonus if a non-assignee rescues a late job),
 re-normalises scores, records the instance, and re-assigns the next
-occurrence.
+occurrence. A one-off job is then finished: claiming it again is `409`, and
+while it's waiting for another one-off job, `400` (with that job's name).
 `200` → `ClaimResponse`:
 ```jsonc
 {
@@ -186,6 +212,7 @@ occurrence.
 Query params `new_date`, and optionally `assigned_at` (as for claims: `409` if
 that occurrence has since been completed or moved). Reschedules the current
 assignment's due/start dates. `200` → `RegularJobDefinitionSchema`, the job now.
+`400` for a one-off job (change its deadline instead).
 
 ### `GET /statistics` — points per member per day, for one home
 Query params `home_id` and `days` (1–365, default 30). `404` if you aren't a
@@ -216,7 +243,8 @@ member. `200` → `HomeUpkeep`:
 - `jobs`: each job's `per_week`, `value` and `points_per_week`, largest first.
 
 The ideal uses today's jobs and rules, so older weeks are compared against the
-current schedule.
+current schedule. One-off jobs are left out of both sides: they aren't part of
+the schedule (they still count as points in `GET /statistics`).
 
 ---
 

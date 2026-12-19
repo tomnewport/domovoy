@@ -2,13 +2,14 @@ from typing import Optional, Union, Literal
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.http import HttpRequest
 from ninja import Query, Router
 from datetime import date, datetime, timedelta
 from django.utils import timezone
 
 from domovoy.apps.regular_job.rules import SnoozeOption
-from domovoy.apps.regular_job.utils import before_midnight
+from domovoy.apps.regular_job.utils import before_midnight, start_of_day
 from domovoy.security.session_key import SessionHeader
 from ninja.errors import HttpError
 from domovoy.apps.regular_job.api.v1.schemas import (
@@ -16,9 +17,10 @@ from domovoy.apps.regular_job.api.v1.schemas import (
     CreateRegularJobDefinitionRequest,
     CreateRegularJobInstanceRequest, RegularJobDefinitionEditSchema, RegularJobInstanceSchema, ClaimResponse,
     JobCompletionSchema,
+    OneOffJobRequest,
 )
 from domovoy.apps.dmv_home.models import Home
-from domovoy.apps.regular_job.models import RegularJobDefinition, RegularJobInstance
+from domovoy.apps.regular_job.models import JobKind, RegularJobDefinition, RegularJobInstance
 
 from domovoy.apps.regular_job.stats import HomeStatistics, get_statistics
 from domovoy.apps.regular_job.upkeep import HomeUpkeep, get_upkeep
@@ -36,8 +38,13 @@ def list_all_regular_job_definition(
     home_id: Optional[int] = None,
     assignee: Union[Literal["*"], int, None] = None,
 ):
+    """Your homes' jobs. One-off jobs that have been done are left out."""
     user_homes = request.user.home_set.all()
-    shortlist = RegularJobDefinition.objects.filter(home__in=user_homes)
+    shortlist = (
+        RegularJobDefinition.objects.filter(home__in=user_homes)
+        .annotate(done=Exists(RegularJobInstance.objects.filter(job=OuterRef("pk"))))
+        .exclude(Q(kind=JobKind.ONE_OFF) & Q(done=True))
+    )
     if home_id:
         shortlist = shortlist.filter(home__id=home_id)
 
@@ -63,6 +70,8 @@ def edit_regular_job_definition(
         job = RegularJobDefinition.objects.get(home__in=user_homes, id=definition_id)
     except RegularJobDefinition.DoesNotExist:
         raise HttpError(404, "Not found")
+    if job.is_one_off:
+        raise HttpError(400, "Edit a one-off job with PATCH /one_off_jobs/{id}")
     for k, v in changes.model_dump(exclude_none=True).items():
         setattr(job, k, v)
     job.save()
@@ -85,6 +94,75 @@ def create_regular_job_definition(
     new_job = RegularJobDefinition(home=home, **data.model_dump())
     new_job.save()
     new_job.adjust()
+
+
+def apply_one_off(job: RegularJobDefinition, data: OneOffJobRequest) -> None:
+    """Set a one-off job's fields from the form. Doesn't save."""
+    prerequisite = None
+    if data.blocked_by is not None:
+        try:
+            prerequisite = RegularJobDefinition.objects.get(
+                id=data.blocked_by, home=job.home, kind=JobKind.ONE_OFF
+            )
+        except RegularJobDefinition.DoesNotExist:
+            raise HttpError(400, "It can only wait for another one-off job in the same home")
+        # Waiting for a job that's done is pointless as a new link, but an
+        # edit can keep the link it already had.
+        if prerequisite.is_finished and prerequisite.id != job.blocked_by_id:
+            raise HttpError(400, f"{prerequisite.name} has already been done")
+        # Following the chain back from the prerequisite mustn't reach this job.
+        link = prerequisite
+        while link is not None:
+            if job.pk is not None and link.pk == job.pk:
+                raise HttpError(400, "Jobs can't wait for each other")
+            link = link.blocked_by
+    job.kind = JobKind.ONE_OFF
+    job.name = data.name
+    job.description = data.description
+    job.value_min = job.value_max = job.value_default = data.value
+    job.criticality = data.priority
+    job.blocked_by = prerequisite
+    job.rules = {}
+    job.open_for_days = 0  # so no overdue bonus
+    job.next_assigned_to = None  # anyone can do it
+    job.next_assigned_start_date = start_of_day(data.start_date) if data.start_date else None
+    job.next_assigned_due_date = before_midnight(data.due_date) if data.due_date else None
+
+
+@regular_jobs_v1_router.post("/one_off_jobs", response={200: RegularJobDefinitionSchema})
+def create_one_off_job(request: HttpRequest, home_id: int, data: OneOffJobRequest):
+    """Set up a job to be done once, by anyone in the home: points (default
+    60), priority (default medium), optional start date and deadline, and
+    optionally another one-off job that has to be done first."""
+    try:
+        home = request.user.home_set.get(id=home_id)
+    except Home.DoesNotExist:
+        raise HttpError(404, "Home not found")
+    if home.regular_jobs.count() >= 500:
+        raise HttpError(403, "Job definition limit exceeded")
+    job = RegularJobDefinition(home=home)
+    apply_one_off(job, data)
+    # Names this (only) occurrence, so a repeated claim is refused.
+    job.next_assigned_date = timezone.now()
+    job.save()
+    return job
+
+
+@regular_jobs_v1_router.patch(
+    "/one_off_jobs/{job_id}", response={200: RegularJobDefinitionSchema}
+)
+@transaction.atomic
+def edit_one_off_job(request: HttpRequest, job_id: int, data: OneOffJobRequest):
+    """Change a one-off job that hasn't been done yet (every field, as when
+    it was set up)."""
+    job = locked_definition(request, job_id)
+    if not job.is_one_off:
+        raise HttpError(400, "Not a one-off job")
+    if job.is_finished:
+        raise HttpError(409, "This job has already been done")
+    apply_one_off(job, data)
+    job.save()
+    return job
 
 
 @regular_jobs_v1_router.get(
@@ -137,10 +215,15 @@ def create_instance(
 ) -> ClaimResponse:
     # Locked, so two claims for the same occurrence can't both pass the check.
     definition = locked_definition(request, definition_id)
+    if definition.is_finished:
+        raise HttpError(409, ALREADY_DONE)
     if data.assigned_at is not None and not same_occurrence(
         definition.next_assigned_date, data.assigned_at
     ):
         raise HttpError(409, ALREADY_DONE)
+    prerequisite = definition.waiting_for
+    if prerequisite is not None:
+        raise HttpError(400, f"This can't be done until {prerequisite.name} is done")
 
     value = definition.claim(request.user, data.value)
 
@@ -182,6 +265,8 @@ def snooze(
     occurrence has since been dealt with, so a stale snooze can't move the
     next one instead."""
     definition = locked_definition(request, definition_id)
+    if definition.is_one_off:
+        raise HttpError(400, "One-off jobs can't be snoozed; change the deadline instead")
     if assigned_at is not None and not same_occurrence(definition.next_assigned_date, assigned_at):
         raise HttpError(409, ALREADY_DONE)
 

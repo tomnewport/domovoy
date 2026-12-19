@@ -8,6 +8,7 @@ import {
 } from '@/stores/regular-job'
 import { useCurrentUser } from '@/lookups/user'
 import { formatNaturalDate, formatNaturalDateInline } from '@/utils/dates'
+import { isOneOff, ONE_OFF_ICON } from './utils'
 const { jobDefinition, onClose } = defineProps<{
   jobDefinition: RegularJobDefinition
   onClose: () => void
@@ -26,7 +27,8 @@ const syncing = computed(() => !regularJobStore.fresh && regularJobStore.loading
 onMounted(() => {
   // Most people read the card before choosing; fetch the snooze dates now so
   // the menu opens with them ready.
-  if (jobDefinition.next_assigned_due_date) regularJobStore.prefetchSnoozeOptions(jobDefinition)
+  if (jobDefinition.next_assigned_due_date && !isOneOff(jobDefinition))
+    regularJobStore.prefetchSnoozeOptions(jobDefinition)
 })
 
 const snoozeState = computed(() => regularJobStore.snoozeOptionsFor(jobDefinition))
@@ -74,6 +76,21 @@ const me = useCurrentUser()
 
 const mine = computed(() => me.value?.id === jobDefinition.next_assigned_to)
 const scheduled = computed(() => !!jobDefinition.next_assigned_due_date)
+const oneOff = computed(() => isOneOff(jobDefinition))
+const PRIORITY: Record<string, string> = { L: 'Low', M: 'Medium', H: 'High' }
+// A one-off job waiting for another can't be done yet.
+const waitingFor = computed(() =>
+  jobDefinition.waiting_for
+    ? (regularJobStore.definitions.find((d) => d.id === jobDefinition.waiting_for)?.name ??
+      'another job')
+    : null
+)
+const starts = computed(() => {
+  const start = jobDefinition.next_assigned_start_date
+  return oneOff.value && start && new Date(start) > new Date()
+    ? `Starts ${formatNaturalDateInline(new Date(start))}`
+    : null
+})
 // Worded as on the task list: "Due today", "Due this Friday".
 const due = computed(() =>
   jobDefinition.next_assigned_due_date
@@ -85,7 +102,14 @@ const due = computed(() =>
 <template>
   <v-card>
     <v-card-title class="d-flex align-center"
-      ><span>{{ jobDefinition.name }}</span>
+      ><v-icon
+        v-if="oneOff"
+        :icon="ONE_OFF_ICON"
+        color="primary"
+        size="20"
+        class="mr-2"
+        aria-hidden="true"
+      /><span>{{ jobDefinition.name }}</span>
       <v-spacer></v-spacer>
       <v-btn
         size="small"
@@ -97,7 +121,8 @@ const due = computed(() =>
       ></v-card-title
     >
     <v-card-subtitle class="d-flex">
-      <template v-if="scheduled">
+      <span v-if="oneOff">One-off job · anyone can do it</span>
+      <template v-else-if="scheduled">
         <span
           ><d-user-display>{{ jobDefinition.next_assigned_to }}</d-user-display></span
         >
@@ -108,6 +133,18 @@ const due = computed(() =>
     </v-card-subtitle>
 
     <v-list>
+      <v-list-item v-if="oneOff">
+        <template v-slot:prepend><v-icon icon="mdi-calendar-end"></v-icon></template>
+        {{ scheduled ? due : 'No deadline' }}
+      </v-list-item>
+      <v-list-item v-if="waitingFor" class="text-warning">
+        <template v-slot:prepend><v-icon icon="mdi-lock-outline"></v-icon></template>
+        Can't be done until {{ waitingFor }} is done
+      </v-list-item>
+      <v-list-item v-else-if="starts">
+        <template v-slot:prepend><v-icon icon="mdi-calendar-start"></v-icon></template>
+        {{ starts }}
+      </v-list-item>
       <v-list-item v-if="jobDefinition.description">
         {{ jobDefinition.description }}
       </v-list-item>
@@ -115,6 +152,10 @@ const due = computed(() =>
         ><template v-slot:prepend> <v-icon icon="mdi-medal"></v-icon> </template
         >{{ jobDefinition.value_default }} points</v-list-item
       >
+      <v-list-item v-if="oneOff">
+        <template v-slot:prepend><v-icon icon="mdi-flag-outline"></v-icon></template>
+        {{ PRIORITY[jobDefinition.criticality] ?? jobDefinition.criticality }} priority
+      </v-list-item>
       <v-list-item v-if="!mine && jobDefinition.bonus"
         ><template v-slot:prepend> <v-icon icon="mdi-cash-clock"></v-icon> </template
         >{{ jobDefinition.bonus }} bonus</v-list-item
@@ -137,8 +178,9 @@ const due = computed(() =>
     <v-card-actions>
       <v-btn v-on:click="onClose" :disabled="busy !== null">Cancel</v-btn>
       <v-spacer></v-spacer>
-      <!-- Snoozing moves a due date; a job without one has nothing to move. -->
-      <v-menu v-if="scheduled" location="top end">
+      <!-- Snoozing moves a due date; a job without one has nothing to move,
+           and a one-off job's deadline is changed by editing it. -->
+      <v-menu v-if="scheduled && !oneOff" location="top end">
         <template v-slot:activator="{ props }">
           <v-btn
             v-bind="props"
@@ -199,7 +241,7 @@ const due = computed(() =>
         prepend-icon="mdi-check"
         color="primary"
         :loading="busy === 'claim' || syncing"
-        :disabled="busy === 'snooze'"
+        :disabled="busy === 'snooze' || !!waitingFor"
         >Claim</v-btn
       >
     </v-card-actions>

@@ -4,7 +4,8 @@ The ideal is what the home would earn in a week if every job were done
 exactly as its rules schedule it, at its default value. The actual is the
 points really earned, without overdue bonuses (those reward rescuing a late
 job, not extra work). Comparing the two says whether the housework is
-keeping pace, whoever did it.
+keeping pace, whoever did it. One-off jobs are left out of both: they're not
+part of the schedule, and one big one would hide a week of slipping.
 """
 
 from datetime import date, datetime, timedelta
@@ -16,7 +17,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from domovoy.apps.dmv_home.models import Home
-from domovoy.apps.regular_job.models import RegularJobDefinition, RegularJobInstance
+from domovoy.apps.regular_job.models import JobKind, RegularJobDefinition, RegularJobInstance
 from domovoy.apps.regular_job.rules import Ruleset
 
 # Rules are simulated over two years, so monthly and seasonal jobs average
@@ -71,7 +72,7 @@ class HomeUpkeep(pydantic.BaseModel):
 
 def get_upkeep(home: Home, days: int) -> HomeUpkeep:
     jobs = []
-    for job in RegularJobDefinition.objects.filter(home=home):
+    for job in RegularJobDefinition.objects.filter(home=home, kind=JobKind.REGULAR):
         per_week = occurrences_per_week(Ruleset.model_validate(job.rules))
         if per_week:
             jobs.append(
@@ -89,7 +90,9 @@ def get_upkeep(home: Home, days: int) -> HomeUpkeep:
     dates = [today - timedelta(days=n) for n in range(days)][::-1]
     start = datetime.combine(dates[0], datetime.min.time(), tzinfo=timezone.get_current_timezone())
     per_day = (
-        RegularJobInstance.objects.filter(job__home=home, completed_at__gte=start)
+        RegularJobInstance.objects.filter(
+            job__home=home, job__kind=JobKind.REGULAR, completed_at__gte=start
+        )
         .annotate(day=TruncDate("completed_at"))
         .values("day")
         .annotate(

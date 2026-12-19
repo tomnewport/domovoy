@@ -832,3 +832,169 @@ class UpkeepTests(TestCase):
         job.claim(self.alice)
         instance = job.instances.latest("completed_at")
         self.assertEqual((instance.value, instance.bonus), (5 + expected_bonus, expected_bonus))
+
+
+class OneOffJobTests(TestCase):
+    """Jobs done once, by anyone: set up by hand, never rescheduled."""
+
+    API = "/api/regular_jobs/v1"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice, cls.bob = make_user("alice"), make_user("bob")
+        cls.home = Home.objects.create(name="Flat")
+        cls.other = Home.objects.create(name="Elsewhere")
+        Membership.objects.create(user=cls.alice, home=cls.home)
+        Membership.objects.create(user=cls.bob, home=cls.home)
+        Membership.objects.create(user=cls.alice, home=cls.other)
+
+    def create(self, home=None, **fields):
+        body = {"name": "Paint the shed", **fields}
+        return ApiClient(self.alice).post_json(
+            f"{self.API}/one_off_jobs?home_id={(home or self.home).id}", body
+        )
+
+    def claim(self, job_id, user=None):
+        return ApiClient(user or self.bob).post_json(f"{self.API}/definitions/{job_id}/instances")
+
+    def listed(self):
+        response = ApiClient(self.alice).get(f"{self.API}/definitions?home_id={self.home.id}")
+        return [j["name"] for j in response.json()]
+
+    def test_defaults(self):
+        response = self.create()
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        job = response.json()
+        self.assertEqual(job["kind"], "one_off")
+        self.assertEqual((job["value_min"], job["value_default"], job["value_max"]), (60, 60, 60))
+        self.assertEqual(job["criticality"], "M")
+        self.assertIsNone(job["next_assigned_to"])  # anyone can do it
+        self.assertIsNone(job["next_assigned_due_date"])
+        self.assertIsNone(job["waiting_for"])
+        self.assertEqual(job["rules"], {"rules": []})
+
+    def test_dates_are_whole_days_in_the_homes_time(self):
+        job = self.create(start_date="2027-03-01", due_date="2027-03-05", value=30, priority="H").json()
+        self.assertEqual(job["next_assigned_start_date"], "2027-03-01T00:00:00Z")  # GMT in March
+        self.assertEqual(job["next_assigned_due_date"], "2027-03-05T23:59:00Z")
+        self.assertEqual((job["value_default"], job["criticality"]), (30, "H"))
+
+    def test_deadline_before_start_is_refused(self):
+        response = self.create(start_date="2027-03-05", due_date="2027-03-01")
+        self.assertEqual(response.status_code, 422)
+
+    def test_done_once_then_gone(self):
+        job = self.create().json()
+        self.assertIn("Paint the shed", self.listed())
+        response = self.claim(job["id"])
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertEqual(response.json()["value"], 60)
+        self.assertEqual(Membership.objects.get(user=self.bob, home=self.home).score, 60)
+        self.assertNotIn("Paint the shed", self.listed())
+        # A second claim, with or without naming the occurrence, is refused.
+        self.assertEqual(self.claim(job["id"]).status_code, 409)
+        self.assertEqual(
+            ApiClient(self.bob)
+            .post_json(
+                f"{self.API}/definitions/{job['id']}/instances",
+                {"assigned_at": job["next_assigned_date"]},
+            )
+            .status_code,
+            409,
+        )
+        self.assertEqual(RegularJobInstance.objects.filter(job_id=job["id"]).count(), 1)
+
+    def test_waits_for_another_one_off(self):
+        first = self.create(name="Buy paint").json()
+        second = self.create(name="Paint the shed", blocked_by=first["id"]).json()
+        self.assertEqual(second["waiting_for"], first["id"])
+        response = self.claim(second["id"])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Buy paint", response.json()["detail"])
+        self.assertEqual(self.claim(first["id"]).status_code, 200)
+        listed = ApiClient(self.alice).get(f"{self.API}/definitions?home_id={self.home.id}").json()
+        self.assertIsNone(next(j for j in listed if j["id"] == second["id"])["waiting_for"])
+        # Its link to the finished job can be kept when it's edited.
+        response = ApiClient(self.alice).patch_json(
+            f"{self.API}/one_off_jobs/{second['id']}",
+            {"name": "Paint the shed green", "blocked_by": first["id"]},
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertIsNone(response.json()["waiting_for"])
+        self.assertEqual(self.claim(second["id"]).status_code, 200)
+
+    def test_what_it_can_wait_for(self):
+        regular = RegularJobDefinition.objects.create(
+            home=self.home, name="Bins", value_min=1, value_max=1, value_default=1
+        )
+        elsewhere = self.create(home=self.other, name="Fix the gate").json()
+        done = self.create(name="Buy paint").json()
+        self.claim(done["id"])
+        for blocked_by in (regular.id, elsewhere["id"], done["id"], 999999):
+            with self.subTest(blocked_by=blocked_by):
+                self.assertEqual(self.create(blocked_by=blocked_by).status_code, 400)
+
+    def test_no_waiting_in_a_circle(self):
+        first = self.create(name="First").json()
+        second = self.create(name="Second", blocked_by=first["id"]).json()
+        response = ApiClient(self.alice).patch_json(
+            f"{self.API}/one_off_jobs/{first['id']}", {"name": "First", "blocked_by": second["id"]}
+        )
+        self.assertEqual(response.status_code, 400)
+        response = ApiClient(self.alice).patch_json(
+            f"{self.API}/one_off_jobs/{first['id']}", {"name": "First", "blocked_by": first["id"]}
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_edit_keeps_it_one_off_and_its_dates(self):
+        job = self.create(due_date="2027-03-05").json()
+        response = ApiClient(self.alice).patch_json(
+            f"{self.API}/one_off_jobs/{job['id']}",
+            {"name": "Paint the shed green", "due_date": "2027-03-06", "value": 80},
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        edited = response.json()
+        self.assertEqual(edited["name"], "Paint the shed green")
+        self.assertEqual(edited["next_assigned_due_date"], "2027-03-06T23:59:00Z")
+        self.assertEqual(edited["value_default"], 80)
+        # The occurrence it names is unchanged, so a claim made from before
+        # the edit still counts.
+        self.assertEqual(edited["next_assigned_date"], job["next_assigned_date"])
+        # adjust() (run when a regular job's rules change) leaves it alone.
+        definition = RegularJobDefinition.objects.get(id=job["id"])
+        definition.adjust()
+        definition.refresh_from_db()
+        self.assertIsNotNone(definition.next_assigned_due_date)
+
+    def test_regular_routes_refuse_one_offs(self):
+        job = self.create(due_date="2027-03-05").json()
+        client = ApiClient(self.alice)
+        self.assertEqual(
+            client.patch_json(f"{self.API}/definitions/{job['id']}", {"name": "x"}).status_code, 400
+        )
+        self.assertEqual(
+            client.post(f"{self.API}/definitions/{job['id']}/snooze?new_date=2027-03-09").status_code,
+            400,
+        )
+        self.assertEqual(client.get(f"{self.API}/definitions/{job['id']}/snooze").json(), [])
+        self.assertEqual(
+            client.patch_json(f"{self.API}/one_off_jobs/999999", {"name": "x"}).status_code, 404
+        )
+
+    def test_only_your_homes(self):
+        stranger_home = Home.objects.create(name="Not yours")
+        response = ApiClient(self.bob).post_json(
+            f"{self.API}/one_off_jobs?home_id={stranger_home.id}", {"name": "Sneaky"}
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_left_out_of_upkeep(self):
+        job = self.create().json()
+        self.claim(job["id"])
+        upkeep = ApiClient(self.alice).get(f"{self.API}/upkeep?home_id={self.home.id}&days=7").json()
+        self.assertEqual(sum(upkeep["daily_points"]), 0)
+        self.assertEqual(upkeep["jobs"], [])
+        # It does count as points earned.
+        stats = ApiClient(self.alice).get(f"{self.API}/statistics?home_id={self.home.id}&days=7").json()
+        bob = next(u for u in stats["users"] if u["id"] == self.bob.id)
+        self.assertEqual(sum(bob["daily_scores"]), 60)
