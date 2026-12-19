@@ -1,8 +1,13 @@
 import { computed } from 'vue'
+import { useHomesStore } from '@/stores/homes'
 import { DESTINATIONS } from './destinations'
 
-// The destinations to show this user. (Capacity joins them only when one of
-// their homes has it switched on.)
+// The destinations to show this user: Capacity only once one of their homes
+// has the planner switched on.
 export function useDestinations() {
-  return computed(() => DESTINATIONS)
+  const homesStore = useHomesStore()
+  return computed(() => {
+    const planner = (homesStore.homes ?? []).some((home) => home.capacity_enabled)
+    return DESTINATIONS.filter((d) => d.key !== 'capacity' || planner)
+  })
 }

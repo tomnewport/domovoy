@@ -49,6 +49,12 @@ const router = createRouter({
       meta: { nav: 'homes' }
     },
     {
+      path: '/capacity',
+      name: 'capacity',
+      component: () => import('@/views/CapacityView.vue'),
+      meta: { nav: 'capacity' }
+    },
+    {
       path: '/profile',
       name: 'profile',
       component: () => import('@/views/ProfileView.vue'),

@@ -45,6 +45,7 @@ The API layer lives in `src/services/domovoy/`:
 | `homes.ts` | The user's homes and memberships. |
 | `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
+| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), and one person's `load` over the weeks fetched so far (`fetchWeeks` adds more). |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
 
@@ -74,6 +75,7 @@ navigation. `src/router/meta.d.ts` types it.
 | `/homes/:homeId` | `HomeDetailView` | A home's stats, activity and settings (tabs; `?tab=activity` / `?tab=settings`) |
 | `/homes/:homeId/jobs` | `HomeJobsView` | Jobs in a home |
 | `/homes/:homeId/jobs/:jobId` | `HomeJobsView` | A single job |
+| `/capacity` | `CapacityView` | The capacity planner: whose capacity, as a calendar or a list of weeks. In the navigation once one of your homes has the planner on |
 | `/profile` | `ProfileView` | Your own progress, activity, holidays and settings (tabs; `?tab=activity` / `?tab=holidays` / `?tab=settings`) |
 | `/join/:token` | `JoinHomeView` | Join a home with an invite link. Opened logged out, the invite is remembered (`utils/pendingInvite.ts`) and an email-link login returns to it |
 | `/register` | `RegisterView` | Sign up |
@@ -91,7 +93,8 @@ Grouped by domain:
   points done against the home's ideal, per period and per week; job, on-time
   and overdue tiles; `HomeStandings`: who did what, with the points race) and
   `HomeSettings` (name, description, members and their access, invites via
-  `HomeInvites`, what you share, leaving; link to the jobs). Also
+  `HomeInvites`, the capacity planner switch, what you share, leaving; link
+  to the jobs). Also
   `UpkeepMeter` (the upkeep bar, split into each person's points in their
   member colour, with a legend; `upkeepSegments` in `utils/upkeep.ts`),
   `CreateHome`, and `HomeJobList` (the home's regular jobs, then deactivated
@@ -120,6 +123,15 @@ Grouped by domain:
   (`HolidayPlanner`, `HolidayCalendar`, `HolidayForm`, with the data logic in
   `holidays.ts`). `CapacitySettings` sets your timezone, when your morning,
   afternoon and evening are, and your normal week.
+- **`capacity/`** — the capacity planner. `CapacityCalendar` shows week rows
+  (Monday first), each day split into its three slots coloured by
+  utilisation, tentative load hatched; zoomed in, commitments are bars in
+  lanes, lighter for preparation and wrap-up. It asks for more weeks as it
+  nears either end and keeps the view where it was (`onBeforeUpdate` /
+  `onUpdated`), and opens with today about 10% down. A day's card shows its
+  slots and commitments on hover, focus or tap. `CapacityWeeks` lists the
+  weekly figures (the default on phones). `utilisation.ts` holds the
+  thresholds, the status colours and the words for each level.
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id

@@ -13,5 +13,6 @@ export interface Destination {
 export const DESTINATIONS: readonly Destination[] = [
   { key: 'tasks', to: '/tasks', icon: 'mdi-list-box', title: 'Tasks' },
   { key: 'homes', to: '/homes', icon: 'mdi-home-group', title: 'Homes' },
+  { key: 'capacity', to: '/capacity', icon: 'mdi-calendar-range', title: 'Capacity' },
   { key: 'profile', to: '/profile', icon: 'mdi-account-circle', title: 'Profile' }
 ]

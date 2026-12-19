@@ -14,6 +14,7 @@ import { memberColors, textOn } from '@/utils/memberColors'
 
 type Home = components['schemas']['HomeSchema']
 type MembershipChange = components['schemas']['UpdateMembershipRequest']
+type HomeChange = components['schemas']['UpdateHomeRequest']
 
 // A home's name and description, who's in it, and the way to its jobs.
 // Members with edit access can change the home, invite people, remove
@@ -24,7 +25,7 @@ const homesStore = useHomesStore()
 const regularJobStore = useRegularJobStore()
 const router = useRouter()
 
-async function update(body: { name?: string; description?: string }) {
+async function update(body: HomeChange) {
   const { response, error } = await client.PATCH('/api/homes/v1/homes/{home_id}', {
     params: { path: { home_id: String(home.id) } },
     body,
@@ -35,6 +36,18 @@ async function update(body: { name?: string; description?: string }) {
 }
 const setName = (name: string) => update({ name })
 const setDescription = (description: string) => update({ description })
+
+const switchingPlanner = ref(false)
+async function setPlanner(on: boolean) {
+  switchingPlanner.value = true
+  try {
+    await update({ capacity_enabled: on })
+  } catch (e) {
+    toast.error((e as Error).message)
+  } finally {
+    switchingPlanner.value = false
+  }
+}
 
 const mine = computed(() => home.memberships.find((m) => m.user.id === currentUserId))
 const canEdit = computed(() => mine.value?.home_access === 'edit')
@@ -229,6 +242,23 @@ function initials(name: string) {
       </v-list-item>
     </v-list>
     <HomeInvites v-if="canEdit" :home-id="home.id as number" />
+
+    <div class="text-title-medium mt-6">Capacity planner</div>
+    <v-switch
+      v-if="canEdit"
+      :model-value="home.capacity_enabled"
+      :loading="switchingPlanner"
+      :disabled="switchingPlanner"
+      color="primary"
+      label="Plan capacity together"
+      hint="Members see each other's capacity, as far as each shares it, and can add commitments to this home."
+      persistent-hint
+      @update:model-value="(on) => setPlanner(!!on)"
+    />
+    <div v-else class="text-body-medium text-medium-emphasis">
+      {{ home.capacity_enabled ? 'On' : 'Off' }}. Members with edit access can switch it
+      {{ home.capacity_enabled ? 'off' : 'on' }}.
+    </div>
 
     <template v-if="mine && currentUserId !== null">
       <div class="text-title-medium mt-6">What you share here</div>
