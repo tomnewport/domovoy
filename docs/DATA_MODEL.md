@@ -1,6 +1,6 @@
 # Data model reference
 
-The backend has eleven models across four apps. All persistence is via the Django
+The backend has thirteen models across four apps. All persistence is via the Django
 ORM (SQLite today). This describes the schema **as it is today**; see
 [ARCHITECTURE.md](ARCHITECTURE.md) for how the behaviour around these models
 works.
@@ -20,7 +20,8 @@ DmvUser ──< Membership >── Home ──< RegularJobDefinition ──< Reg
 - A **Home** has many **Regular Job Definitions**, and **Home Invites**.
 - Each completion of a job is a **Regular Job Instance**.
 - A **Home** also has **Commitments** for the capacity planner, each with
-  **Parts** (a block or a pattern) and their **Occurrences**, and **Tags**.
+  **Parts** (a block or a pattern) and their **Occurrences**, **Tags**, and
+  **Milestone Definitions** that make the **Milestones** to review.
 
 ---
 
@@ -201,6 +202,36 @@ One instance of a part, stored so it can vary.
 
 A type of work, per home (`home`, `name`). Names are unique per home, ignoring
 case.
+
+## `capacity.MilestoneDefinition`
+
+Where a commitment's milestones go.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `commitment` | FK → Commitment (CASCADE) | `related_name="milestone_definitions"` |
+| `part` | FK → Part (CASCADE), nullable | For every anchor but `date` |
+| `name` | char(128) | |
+| `anchor` | choice | `date`, `preparation_start`, `occurrence_start`, `occurrence_end` or `wrap_up_end` |
+| `offset_days` | int, default 0 | Days from the anchor |
+| `date` | date, nullable | For the `date` anchor |
+| `per_occurrence` | bool | One milestone per occurrence, or one for the first |
+
+## `capacity.Milestone`
+
+A dated milestone to review. `capacity/milestones.py` creates, moves and
+deletes them to match their definition and occurrences after every change, so
+a review stays with its occurrence.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `definition` | FK → MilestoneDefinition (CASCADE) | `related_name="milestones"` |
+| `occurrence` | FK → Occurrence (CASCADE), nullable | Null for the `date` anchor |
+| `due_date` | date | Indexed |
+| `review` | choice | `pending` (default), `on_track` or `needs_change` |
+| `review_notes` | text | |
+| `reviewed_by` | FK → DmvUser (SET_NULL), nullable | |
+| `reviewed_at` | datetime, nullable | |
 
 ---
 

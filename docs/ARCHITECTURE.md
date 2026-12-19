@@ -87,6 +87,11 @@ Stand-alone: nothing here touches jobs or holidays. See
   the ones changed one by one that would move, and splits a series with past
   occurrences; `apply` writes the plan, moving occurrence rows rather than
   recreating them.
+- **`milestones.py`** — `sync_milestones` brings a commitment's milestones in
+  line with its definitions and occurrences after any change, matching rows
+  (by occurrence, or the single one) so reviews are kept. When a part is
+  split, its definitions carry on in the new part and copies stay with the
+  past occurrences' milestones.
 
 ## The rules engine
 

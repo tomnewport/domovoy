@@ -5,12 +5,14 @@ import type { PersonLoad } from '@/stores/capacity'
 import {
   SLOT_TITLES,
   STATUS_COLORS,
+  milestoneStatus,
   percentText,
   slotStyle,
   slotViews,
   weekStatus,
   type Bar,
   type Ghost,
+  type Milestone,
   type SlotView
 } from './utilisation'
 
@@ -114,6 +116,19 @@ function inLanes(items: Item[]): Item[] {
   return items
 }
 
+// Milestones by due date, where the commitments can be seen.
+const milestonesByDay = computed(() => {
+  const byDay = new Map<string, Milestone[]>()
+  const load = props.load
+  if (load?.detail !== 'full') return byDay
+  for (const milestone of load.milestones.values()) {
+    const list = byDay.get(milestone.due_date) ?? []
+    list.push(milestone)
+    byDay.set(milestone.due_date, list)
+  }
+  return byDay
+})
+
 /** The draft takes a slot over capacity that wasn't. */
 function pushedOver(before: SlotView[], after: SlotView[]): boolean {
   return after.some(
@@ -133,8 +148,11 @@ const rows = computed(() => {
       const stored = normal ? slotViews(normal, load?.days.get(day)) : []
       const drafted = ghost && day >= ghost.start && day <= ghost.end
       const slots = drafted && normal ? slotViews(normal, ghost.days.get(day)) : stored
+      const milestones = milestonesByDay.value.get(day) ?? []
       return {
         day,
+        milestones,
+        flag: milestones[0] ? milestoneStatus(milestones[0], props.today) : null,
         label: date.getDate() === 1 ? format(date, 'd MMM') : String(date.getDate()),
         today: day === props.today,
         slots,
@@ -173,7 +191,10 @@ function dayLabel(cell: (typeof rows.value)[number]['cells'][number]): string {
   const loaded = cell.slots.filter((s) => s.confirmed || s.tentative)
   const slots = loaded.length ? loaded.map(slotLabel).join('; ') : 'nothing planned'
   const pushed = cell.pushed ? ' Over capacity with this change.' : ''
-  return `${date}${cell.today ? ', today' : ''}. ${slots}.${pushed}`
+  const milestones = cell.milestones
+    .map((m) => ` Milestone: ${m.name}, ${milestoneStatus(m, props.today).title.toLowerCase()}.`)
+    .join('')
+  return `${date}${cell.today ? ', today' : ''}. ${slots}.${pushed}${milestones}`
 }
 
 // The day card: on hover, focus or tap. A tap pins it until tapped again.
@@ -235,6 +256,10 @@ const card = computed(() => {
   const draft = (ghost?.bars ?? []).filter((b) => b.first <= a.day && b.last >= a.day)
   return {
     ...a,
+    milestones: (milestonesByDay.value.get(a.day) ?? []).map((m) => ({
+      ...m,
+      status: milestoneStatus(m, props.today)
+    })),
     title: format(date, 'EEEE d MMMM'),
     slots: normal ? slotViews(normal, (drafted ? ghost.days : load.days).get(a.day)) : [],
     commitments,
@@ -272,15 +297,16 @@ function onScroll() {
   else if (box.scrollTop + box.clientHeight > box.scrollHeight - 240) emit('extend', 'after')
 }
 
-/** Today's row about 10% down. */
-function scrollToToday() {
+/** A day's row about 10% down (if it's loaded). */
+function scrollToDate(day: string) {
   const box = scroller.value
-  const monday = iso(startOfWeek(parseISO(props.today), WEEK))
+  const monday = iso(startOfWeek(parseISO(day), WEEK))
   const row = rowElements().find((r) => r.dataset.monday === monday)
   if (box && row) box.scrollTop = row.offsetTop - box.clientHeight * 0.1
 }
+const scrollToToday = () => scrollToDate(props.today)
 onMounted(() => nextTick(scrollToToday))
-defineExpose({ scrollToToday })
+defineExpose({ scrollToToday, scrollToDate })
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const statusColor = (level: string) =>
@@ -324,6 +350,13 @@ const statusColor = (level: string) =>
             :aria-label="dayLabel(cell)"
           >
             <span v-if="zoom === 'in'" class="cal__date">{{ cell.label }}</span>
+            <v-icon
+              v-if="cell.flag"
+              :icon="cell.flag.icon"
+              :color="cell.flag.color"
+              class="cal__flag"
+              aria-hidden="true"
+            />
             <span class="cal__slots">
               <span
                 v-for="slot in cell.slots"
@@ -388,6 +421,13 @@ const statusColor = (level: string) =>
                 </template>
               </template>
               <template v-else>{{ slot.normal ? 'free' : 'not normally available' }}</template>
+            </span>
+          </div>
+          <div v-for="m in card.milestones" :key="m.id" class="cal__entry text-body-small mt-2">
+            <v-icon :icon="m.status.icon" :color="m.status.color" size="small" />
+            <span>
+              <strong>{{ m.name }}</strong>
+              <span class="text-medium-emphasis"> · {{ m.commitment_name }} · {{ m.status.title }}</span>
             </span>
           </div>
           <div v-if="card.draft" class="text-body-small mt-2">
@@ -505,6 +545,7 @@ const statusColor = (level: string) =>
 }
 .cal__day {
   grid-row: 1 / -1;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -612,5 +653,16 @@ const statusColor = (level: string) =>
 }
 .cal__card--above {
   transform: translateY(-100%);
+}
+.cal__flag {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  font-size: 12px;
+  z-index: 1;
+}
+.cal--out .cal__flag {
+  top: -3px;
+  font-size: 11px;
 }
 </style>

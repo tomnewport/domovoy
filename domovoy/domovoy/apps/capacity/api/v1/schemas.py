@@ -5,7 +5,12 @@ from ninja import Schema
 from pydantic import Field, constr, model_validator
 
 from domovoy.apps.capacity.access import Detail
-from domovoy.apps.capacity.models import CommitmentStatus, PhaseName
+from domovoy.apps.capacity.models import (
+    CommitmentStatus,
+    MilestoneAnchor,
+    MilestoneReview,
+    PhaseName,
+)
 from domovoy.apps.capacity.patterns import nominal_dates
 from domovoy.apps.capacity.plans import Choice
 from domovoy.apps.capacity.shapes import Phase, Repeat
@@ -88,12 +93,30 @@ class BarSchema(Schema):
     last: date
 
 
+class MilestoneSchema(Schema):
+    id: int
+    commitment_id: int
+    commitment_name: str
+    home_name: str
+    part_id: Optional[int]
+    part_name: Optional[str]
+    occurrence_index: Optional[int]
+    name: str
+    due_date: date
+    review: MilestoneReview
+    review_notes: str
+    reviewed_by_name: Optional[str]
+    reviewed_at: Optional[datetime]
+    can_review: bool
+
+
 class LoadSchema(Schema):
     start: date  # a Monday
     end: date  # a Sunday
     people: list[PersonLoadSchema]
     commitments: list[CommitmentSummarySchema]
     bars: list[BarSchema]
+    milestones: list[MilestoneSchema]  # of those commitments, due in the range
 
 
 class OccurrenceSchema(Schema):
@@ -116,6 +139,16 @@ class PartSchema(Schema):
     occurrences: list[OccurrenceSchema]
 
 
+class MilestoneDefinitionSchema(Schema):
+    id: int
+    name: str
+    anchor: MilestoneAnchor
+    offset_days: int
+    date: Optional[Day]  # for the `date` anchor
+    part_id: Optional[int]  # for the other anchors
+    per_occurrence: bool
+
+
 class CommitmentSchema(Schema):
     id: int
     home_id: int
@@ -125,6 +158,7 @@ class CommitmentSchema(Schema):
     status: CommitmentStatus
     tags: list[str]
     parts: list[PartSchema]
+    milestones: list[MilestoneDefinitionSchema]
     created_by_name: Optional[str]
     updated_by_name: Optional[str]
     created_at: datetime
@@ -150,6 +184,29 @@ class PartRequest(Schema):
         return self
 
 
+class MilestoneDefinitionRequest(Schema):
+    """Where milestones go. With an id, changes that definition; without,
+    adds one. Anchored to a `date`, or to a part, given by its position in
+    the request's `parts` (or, without `parts`, the commitment's)."""
+
+    id: Optional[int] = None
+    name: Name
+    anchor: MilestoneAnchor
+    offset_days: int = Field(default=0, ge=-366, le=366)
+    date: Optional[Day] = None
+    part: Optional[int] = Field(default=None, ge=0)
+    per_occurrence: bool = False
+
+    @model_validator(mode="after")
+    def anchored(self):
+        on_date = self.anchor == MilestoneAnchor.DATE
+        if on_date != (self.date is not None):
+            raise ValueError("Give a date with the anchor `date`, and only then")
+        if on_date == (self.part is not None):
+            raise ValueError("Give a part for every anchor but `date`")
+        return self
+
+
 class CreateCommitmentRequest(Schema):
     home_id: int
     name: Name
@@ -157,6 +214,7 @@ class CreateCommitmentRequest(Schema):
     status: CommitmentStatus = CommitmentStatus.CONFIRMED
     tags: list[TagName] = Field(default_factory=list, max_length=20)
     parts: list[PartRequest] = Field(min_length=1, max_length=50)
+    milestones: list[MilestoneDefinitionRequest] = Field(default_factory=list, max_length=50)
 
 
 class DecisionRequest(Schema):
@@ -185,6 +243,8 @@ class UpdateCommitmentRequest(Schema):
     tags: Optional[list[TagName]] = Field(default=None, max_length=20)
     parts: Optional[list[PartRequest]] = Field(default=None, min_length=1, max_length=50)
     decisions: list[DecisionRequest] = Field(default_factory=list, max_length=1000)
+    # The whole list, as for `parts`.
+    milestones: Optional[list[MilestoneDefinitionRequest]] = Field(default=None, max_length=50)
 
 
 class QuestionSchema(Schema):
@@ -277,3 +337,8 @@ class PreviewSchema(Schema):
     people: list[PreviewPersonSchema]
     bars: list[BarSchema]  # the draft's; commitment_id 0 for a new one, part_id 0 for new parts
     plans: list[PartPlanSchema]
+
+
+class ReviewRequest(Schema):
+    review: MilestoneReview
+    notes: Description = ""

@@ -17,6 +17,7 @@ from datetime import date, timedelta
 from enum import Enum
 from typing import Optional
 
+from domovoy.apps.capacity.milestones import split_definitions
 from domovoy.apps.capacity.models import Occurrence, Part, PartShape
 from domovoy.apps.capacity.patterns import nominal_dates
 from domovoy.apps.capacity.shapes import Phase, Repeat, RepeatUnit
@@ -296,6 +297,8 @@ def apply(plan: PartPlan, part: Part):
     for name, value in plan.change.fields().items():
         setattr(target, name, value)
     target.save()
+    if plan.split:
+        split_definitions(part, target, kept)
 
     sources = {p.source.id for p in plan.occurrences if p.source is not None}
     keep_ids = sources | {o.id for o in kept}

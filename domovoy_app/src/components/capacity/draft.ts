@@ -9,6 +9,8 @@ export type Question = Schemas['QuestionSchema']
 export type PartPlan = Schemas['PartPlanSchema']
 export type Decision = Schemas['DecisionRequest']
 export type Preview = Schemas['PreviewSchema']
+export type MilestoneAnchor = Schemas['MilestoneAnchor']
+export type MilestoneRequest = Schemas['MilestoneDefinitionRequest']
 
 // A commitment as the editor holds it: plain fields, so the form can bind
 // to them, turned into the API's shape only to preview or save.
@@ -38,6 +40,20 @@ export interface PartDraft {
   repeat: RepeatDraft | null
 }
 
+// "7 days before it starts": `days` and `after` make the offset. A date
+// anchor has no offset.
+export interface MilestoneDraft {
+  key: number
+  id: number | null
+  name: string
+  anchor: MilestoneAnchor
+  days: number
+  after: boolean
+  date: string
+  partKey: number | null
+  per_occurrence: boolean
+}
+
 export interface CommitmentDraft {
   id: number | null
   home_id: number | null
@@ -46,6 +62,16 @@ export interface CommitmentDraft {
   status: 'confirmed' | 'tentative'
   tags: string[]
   parts: PartDraft[]
+  milestones: MilestoneDraft[]
+}
+
+// In the order offered, read after "N days before/after".
+export const ANCHOR_TITLES: Record<MilestoneAnchor, string> = {
+  occurrence_start: 'it starts',
+  occurrence_end: 'it ends',
+  preparation_start: 'preparation starts',
+  wrap_up_end: 'wrap-up ends',
+  date: 'a date'
 }
 
 export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -89,7 +115,23 @@ export function newDraft(homeId: number | null, start: string): CommitmentDraft 
     description: '',
     status: 'confirmed',
     tags: [],
-    parts: [newPart(start)]
+    parts: [newPart(start)],
+    milestones: []
+  }
+}
+
+export function newMilestone(draft: CommitmentDraft): MilestoneDraft {
+  const part = draft.parts[0]
+  return {
+    key: nextKey++,
+    id: null,
+    name: '',
+    anchor: 'occurrence_start',
+    days: 7,
+    after: false,
+    date: part?.start_date ?? '',
+    partKey: part?.key ?? null,
+    per_occurrence: false
   }
 }
 
@@ -98,6 +140,7 @@ function phaseDraft(phase: Schemas['Phase']): PhaseDraft {
 }
 
 export function fromCommitment(commitment: Commitment): CommitmentDraft {
+  const keys = new Map(commitment.parts.map((part) => [part.id, nextKey++]))
   return {
     id: commitment.id,
     home_id: commitment.home_id,
@@ -106,7 +149,7 @@ export function fromCommitment(commitment: Commitment): CommitmentDraft {
     status: commitment.status,
     tags: [...commitment.tags],
     parts: commitment.parts.map((part) => ({
-      key: nextKey++,
+      key: keys.get(part.id) ?? nextKey++,
       id: part.id,
       name: part.name,
       start_date: part.start_date,
@@ -122,8 +165,36 @@ export function fromCommitment(commitment: Commitment): CommitmentDraft {
             until: part.repeat.until ?? part.start_date
           }
         : null
+    })),
+    milestones: commitment.milestones.map((m) => ({
+      key: nextKey++,
+      id: m.id,
+      name: m.name,
+      anchor: m.anchor,
+      days: Math.abs(m.offset_days),
+      after: m.offset_days > 0,
+      date: m.date ?? '',
+      partKey: m.part_id === null ? null : (keys.get(m.part_id) ?? null),
+      per_occurrence: m.per_occurrence
     }))
   }
+}
+
+export function milestoneRequests(draft: CommitmentDraft): MilestoneRequest[] {
+  return draft.milestones.map((m) => {
+    const common = { id: m.id, name: m.name.trim() }
+    if (m.anchor === 'date') {
+      return { ...common, anchor: m.anchor, date: m.date, offset_days: 0, per_occurrence: false }
+    }
+    const part = draft.parts.findIndex((p) => p.key === m.partKey)
+    return {
+      ...common,
+      anchor: m.anchor,
+      offset_days: m.after ? m.days : -m.days,
+      part,
+      per_occurrence: m.per_occurrence && !!draft.parts[part]?.repeat
+    }
+  })
 }
 
 export function partRequests(draft: CommitmentDraft): PartRequest[] {
@@ -165,6 +236,22 @@ export function draftProblem(draft: CommitmentDraft): string | null {
       if (part.repeat.ends === 'until' && part.repeat.until < part.start_date) {
         return `${label}the pattern ends before it starts`
       }
+    }
+  }
+  return null
+}
+
+/** What stops the milestones being saved (they aren't previewed). */
+export function milestoneProblem(draft: CommitmentDraft): string | null {
+  for (const m of draft.milestones) {
+    const label = m.name.trim() || 'A milestone'
+    if (!m.name.trim()) return 'Name each milestone'
+    if (m.anchor === 'date' && !m.date) return `${label}: choose a date`
+    if (m.anchor !== 'date' && !draft.parts.some((p) => p.key === m.partKey)) {
+      return `${label}: choose a part`
+    }
+    if (m.anchor !== 'date' && !(m.days >= 0 && m.days <= 366)) {
+      return `${label}: up to 366 days`
     }
   }
   return null

@@ -352,12 +352,16 @@ can't see. `200` → `LoadSchema`:
 - `bars[]`: each phase (`preparation`, `main`, `wrap_up`) of each occurrence
   of those commitments in the range: `commitment_id`, `part_id`,
   `occurrence_index`, `first`, `last`.
+- `milestones[]`: those due in the range, of the commitments you can see in
+  full that involve the people (as in `GET /milestones`).
 
 ### `GET /commitments` — commitments you can see in full
 Optional query params `home_id`, `person`. `200` → `list[CommitmentSchema]`:
 `id`, `home_id`, `home_name`, `name`, `description`, `status` (`confirmed` or
 `tentative`), `tags`, `parts`, `created_by_name`, `updated_by_name`,
-`created_at`, `updated_at` and `can_change`. Each part has `id`, `name`,
+`created_at`, `updated_at`, `can_change` and `milestones` (definitions: `id`,
+`name`, `anchor`, `offset_days`, `date`, `part_id`, `per_occurrence`). Each
+part has `id`, `name`,
 `start_date`, `main`, `preparation`, `wrap_up` (each a `Phase`: `days`,
 `weekdays` (0 = Monday), `load` per slot) and `repeat` (`{every, unit: day |
 week, until | count}`, or `null` for once), and its `occurrences` (`index`,
@@ -368,17 +372,22 @@ week, until | count}`, or `null` for once), and its `occurrences` (`index`,
 
 ### `POST /commitments` — add a commitment
 Body — `CreateCommitmentRequest`: `home_id`, `name`, `description`, `status`,
-`tags` (names; matched per home, ignoring case) and `parts` (1–50, without
-`id`). Allowed in homes you can edit, and in the single-person homes of anyone
+`tags` (names; matched per home, ignoring case), `parts` (1–50, without
+`id`) and `milestones` (definitions: `name`, `anchor` (`date`,
+`preparation_start`, `occurrence_start`, `occurrence_end` or `wrap_up_end`),
+`offset_days`, `date` for the `date` anchor, otherwise `part` (its position in
+`parts`), and `per_occurrence`). Allowed in homes you can edit, and in the single-person homes of anyone
 sharing `write` with you; `403` otherwise (`404` for homes you can't see).
 `400` if the planner is off in that home. A pattern must end, within 2 years
 and 500 occurrences (`422` otherwise).
 
 ### `PATCH /commitments/{id}` — change a commitment
 Body — `UpdateCommitmentRequest`: any of `name`, `description`, `status`,
-`tags`, `parts`, `decisions`. `parts` is the whole list: give a part's `id` to
-change it, leave it out to add one; parts not listed are deleted. Allowed
-where you could add one; `403` if you can only see it.
+`tags`, `parts`, `decisions`, `milestones`. `parts` and `milestones` are each
+the whole list: give an `id` to change one, leave it out to add one; those not
+listed are deleted (without `parts`, a milestone's `part` is a position in the
+commitment's parts). Milestones follow their occurrences, reviews included.
+Allowed where you could add one; `403` if you can only see it.
 
 A changed part is planned first (`capacity/plans.py`; [CAPACITY.md](CAPACITY.md),
 "Editing patterns"). Occurrences you never changed one by one follow the new
@@ -405,6 +414,21 @@ where the pattern puts it), `length_override` (`null` clears it) and
 
 ### `DELETE /commitments/{id}` — delete a commitment
 As for `PATCH`.
+
+### `GET /milestones` — milestones to review
+Query params `person` (default yourself; `404` if you can't see them) and
+`due_before` (default two weeks from today, in your timezone). `200` →
+`list[MilestoneSchema]`, soonest first: overdue milestones not yet reviewed,
+then all those due from today to `due_before`, of the commitments you can see
+in full that involve the person. Each has `id`, `commitment_id`,
+`commitment_name`, `home_name`, `part_id`, `part_name`, `occurrence_index`,
+`name`, `due_date`, `review`, `review_notes`, `reviewed_by_name`,
+`reviewed_at` and `can_review`.
+
+### `POST /milestones/{id}/review` — review a milestone
+Body — `ReviewRequest`: `review` (`on_track`, `needs_change`, or `pending` to
+take a review back) and `notes`. Anyone who can change the commitment can
+review it: `403` otherwise, `404` if you can't see it. `200` → `MilestoneSchema`.
 
 ### `GET /homes` — homes you can add commitments to
 `200` → `list[HomeChoiceSchema]`: `id`, `name`, `member_ids`, for the homes

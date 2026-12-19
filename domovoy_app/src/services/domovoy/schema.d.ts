@@ -711,6 +711,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/capacity/v1/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Milestones
+         * @description Milestones to review, soonest first: those not yet reviewed that are
+         *     overdue, then all those due from today to `due_before` (by default, two
+         *     weeks ahead). For the commitments involving `person` (by default, you)
+         *     that you can see in full.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_list_milestones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capacity/v1/milestones/{milestone_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Milestone
+         * @description Anyone who can change the commitment can review its milestones.
+         *     `pending` takes a review back.
+         */
+        post: operations["domovoy_apps_capacity_api_v1_api_review_milestone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1600,6 +1644,46 @@ export interface components {
             commitments: components["schemas"]["CommitmentSummarySchema"][];
             /** Bars */
             bars: components["schemas"]["BarSchema"][];
+            /** Milestones */
+            milestones: components["schemas"]["MilestoneSchema"][];
+        };
+        /**
+         * MilestoneReview
+         * @enum {string}
+         */
+        MilestoneReview: "pending" | "on_track" | "needs_change";
+        /** MilestoneSchema */
+        MilestoneSchema: {
+            /** Id */
+            id: number;
+            /** Commitment Id */
+            commitment_id: number;
+            /** Commitment Name */
+            commitment_name: string;
+            /** Home Name */
+            home_name: string;
+            /** Part Id */
+            part_id: number | null;
+            /** Part Name */
+            part_name: string | null;
+            /** Occurrence Index */
+            occurrence_index: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            review: components["schemas"]["MilestoneReview"];
+            /** Review Notes */
+            review_notes: string;
+            /** Reviewed By Name */
+            reviewed_by_name: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Can Review */
+            can_review: boolean;
         };
         /** PersonLoadSchema */
         PersonLoadSchema: {
@@ -1672,6 +1756,8 @@ export interface components {
             tags: string[];
             /** Parts */
             parts: components["schemas"]["PartSchema"][];
+            /** Milestones */
+            milestones: components["schemas"]["MilestoneDefinitionSchema"][];
             /** Created By Name */
             created_by_name: string | null;
             /** Updated By Name */
@@ -1688,6 +1774,27 @@ export interface components {
             updated_at: string;
             /** Can Change */
             can_change: boolean;
+        };
+        /**
+         * MilestoneAnchor
+         * @enum {string}
+         */
+        MilestoneAnchor: "date" | "preparation_start" | "occurrence_start" | "occurrence_end" | "wrap_up_end";
+        /** MilestoneDefinitionSchema */
+        MilestoneDefinitionSchema: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            anchor: components["schemas"]["MilestoneAnchor"];
+            /** Offset Days */
+            offset_days: number;
+            /** Date */
+            date: string | null;
+            /** Part Id */
+            part_id: number | null;
+            /** Per Occurrence */
+            per_occurrence: boolean;
         };
         /** OccurrenceSchema */
         OccurrenceSchema: {
@@ -1788,6 +1895,35 @@ export interface components {
             tags?: string[];
             /** Parts */
             parts: components["schemas"]["PartRequest"][];
+            /** Milestones */
+            milestones?: components["schemas"]["MilestoneDefinitionRequest"][];
+        };
+        /**
+         * MilestoneDefinitionRequest
+         * @description Where milestones go. With an id, changes that definition; without,
+         *     adds one. Anchored to a `date`, or to a part, given by its position in
+         *     the request's `parts` (or, without `parts`, the commitment's).
+         */
+        MilestoneDefinitionRequest: {
+            /** Id */
+            id?: number | null;
+            /** Name */
+            name: string;
+            anchor: components["schemas"]["MilestoneAnchor"];
+            /**
+             * Offset Days
+             * @default 0
+             */
+            offset_days: number;
+            /** Date */
+            date?: string | null;
+            /** Part */
+            part?: number | null;
+            /**
+             * Per Occurrence
+             * @default false
+             */
+            per_occurrence: boolean;
         };
         /**
          * PartRequest
@@ -1907,6 +2043,8 @@ export interface components {
             parts?: components["schemas"]["PartRequest"][] | null;
             /** Decisions */
             decisions?: components["schemas"]["DecisionRequest"][];
+            /** Milestones */
+            milestones?: components["schemas"]["MilestoneDefinitionRequest"][] | null;
         };
         /**
          * OccurrenceChangeRequest
@@ -1993,6 +2131,15 @@ export interface components {
              * Format: date
              */
             end: string;
+        };
+        /** ReviewRequest */
+        ReviewRequest: {
+            review: components["schemas"]["MilestoneReview"];
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
         };
     };
     responses: never;
@@ -3066,6 +3213,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_list_milestones: {
+        parameters: {
+            query?: {
+                person?: number | null;
+                due_before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_review_milestone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                milestone_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilestoneSchema"];
                 };
             };
         };

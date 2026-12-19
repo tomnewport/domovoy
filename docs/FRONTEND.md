@@ -45,7 +45,7 @@ The API layer lives in `src/services/domovoy/`:
 | `homes.ts` | The user's homes and memberships. |
 | `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
-| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), and the `homes` you can add commitments to. |
+| `capacity.ts` | The capacity planner: whose capacity you can see (`people`), one person's `load` over the weeks fetched so far (`fetchWeeks` adds more, or fetches them again after a change), the `homes` you can add commitments to, and the milestones to review (`reviews`, `review`). |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
 
@@ -137,7 +137,12 @@ Grouped by domain:
   result up, which the calendar shows as a `ghost`: dashed bars, and days the
   change pushes over capacity outlined. A save the API answers with questions
   opens `VariationPrompt`. `OccurrenceDialog` moves, shortens or cancels one
-  occurrence. `SlotLoadInput` sets a phase's load per slot.
+  occurrence. `SlotLoadInput` sets a phase's load per slot. The editor also
+  sets the commitment's milestones ("7 days before it starts").
+  `MilestoneReviews` lists milestones to review (overdue, then the next two
+  weeks) beside the calendar, or above the weeks on phones; *needs change*
+  takes a note and can open the editor at the part. Milestones are flagged on
+  the calendar's days, with their status in the day card.
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id

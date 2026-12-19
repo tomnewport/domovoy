@@ -1,7 +1,7 @@
 """The capacity planner (docs/CAPACITY.md). What each person sees is decided
 by `capacity.access.Viewer`."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -20,15 +20,27 @@ from domovoy.apps.capacity.api.v1.schemas import (
     DecisionRequest,
     HomeChoiceSchema,
     LoadSchema,
+    MilestoneDefinitionRequest,
+    MilestoneSchema,
     OccurrenceChangeRequest,
     PartRequest,
     PersonSchema,
     PreviewRequest,
     PreviewSchema,
+    ReviewRequest,
     UpdateCommitmentRequest,
 )
 from domovoy.apps.capacity.load import MAX_RANGE_DAYS, Source, load_for
-from domovoy.apps.capacity.models import Commitment, Occurrence, Part, Tag
+from domovoy.apps.capacity.milestones import sync_milestones
+from domovoy.apps.capacity.models import (
+    Commitment,
+    Milestone,
+    MilestoneDefinition,
+    MilestoneReview,
+    Occurrence,
+    Part,
+    Tag,
+)
 from domovoy.apps.capacity.plans import Choice, Decision, PartChange, PartPlan, apply, plan_part
 from domovoy.apps.dmv_home.models import Home
 from domovoy.apps.dmv_user.day_slots import SLOTS
@@ -129,12 +141,53 @@ def get_load(
             for c in report.commitments
         ],
         "bars": bars_out(report.placed),
+        "milestones": milestones_out(
+            milestones_of(viewer, [p.user.id for p in persons]).filter(
+                due_date__range=(report.start, report.end)
+            ),
+            viewer,
+        ),
     }
+
+
+def milestones_of(viewer: Viewer, user_ids: Optional[list[int]] = None):
+    """The milestones of the commitments the viewer can see in full (that
+    involve any of these people)."""
+    commitments = viewer.visible_commitments()
+    if user_ids is not None:
+        commitments = commitments.filter(home__memberships__user_id__in=user_ids)
+    return Milestone.objects.filter(definition__commitment__in=commitments).select_related(
+        "definition__commitment__home", "definition__part", "occurrence", "reviewed_by"
+    )
+
+
+def milestones_out(milestones, viewer: Viewer) -> list[dict]:
+    return [
+        {
+            "id": m.id,
+            "commitment_id": m.definition.commitment_id,
+            "commitment_name": m.definition.commitment.name,
+            "home_name": m.definition.commitment.home.name,
+            "part_id": m.definition.part_id,
+            "part_name": m.definition.part.name if m.definition.part else None,
+            "occurrence_index": m.occurrence.index if m.occurrence else None,
+            "name": m.definition.name,
+            "due_date": m.due_date,
+            "review": m.review,
+            "review_notes": m.review_notes,
+            "reviewed_by_name": m.reviewed_by.name_short if m.reviewed_by else None,
+            "reviewed_at": m.reviewed_at,
+            "can_review": viewer.can_change(m.definition.commitment),
+        }
+        for m in milestones
+    ]
 
 
 def with_details(commitments):
     return commitments.select_related("home", "created_by", "updated_by").prefetch_related(
-        "tags", Prefetch("parts", queryset=Part.objects.prefetch_related("occurrences"))
+        "tags",
+        "milestone_definitions",
+        Prefetch("parts", queryset=Part.objects.prefetch_related("occurrences")),
     )
 
 
@@ -169,6 +222,18 @@ def commitment_out(commitment: Commitment, viewer: Viewer) -> dict:
                 ],
             }
             for part in commitment.parts.all()
+        ],
+        "milestones": [
+            {
+                "id": d.id,
+                "name": d.name,
+                "anchor": d.anchor,
+                "offset_days": d.offset_days,
+                "date": d.date,
+                "part_id": d.part_id,
+                "per_occurrence": d.per_occurrence,
+            }
+            for d in commitment.milestone_definitions.all()
         ],
         "created_by_name": commitment.created_by.name_short if commitment.created_by else None,
         "updated_by_name": commitment.updated_by.name_short if commitment.updated_by else None,
@@ -290,6 +355,38 @@ def plans_out(plans: list[tuple[Optional[Part], PartPlan]]) -> list[dict]:
     return out
 
 
+def check_milestones(
+    commitment: Optional[Commitment], given: list[MilestoneDefinitionRequest], parts: int
+) -> dict[int, MilestoneDefinition]:
+    """The definitions the request may change, by id; 400 for a part that
+    isn't in the list or a definition that isn't the commitment's."""
+    existing = {d.id: d for d in commitment.milestone_definitions.all()} if commitment else {}
+    for definition in given:
+        if definition.part is not None and definition.part >= parts:
+            raise HttpError(400, f"Milestone {definition.name!r} names part {definition.part}")
+        if definition.id is not None and definition.id not in existing:
+            raise HttpError(400, f"Milestone {definition.id} is not part of this commitment")
+    return existing
+
+
+def save_definitions(
+    commitment: Commitment,
+    given: list[MilestoneDefinitionRequest],
+    parts: list[Part],
+    existing: dict[int, MilestoneDefinition],
+):
+    for definition in given:
+        row = existing.get(definition.id) if definition.id is not None else None
+        row = row or MilestoneDefinition(commitment=commitment)
+        row.name = definition.name
+        row.anchor = definition.anchor
+        row.offset_days = definition.offset_days
+        row.date = definition.date
+        row.part = parts[definition.part] if definition.part is not None else None
+        row.per_occurrence = definition.per_occurrence
+        row.save()
+
+
 @capacity_v1_router.post("commitments", response={200: CommitmentSchema})
 @transaction.atomic
 def create_commitment(request: HttpRequest, body: CreateCommitmentRequest):
@@ -306,11 +403,15 @@ def create_commitment(request: HttpRequest, body: CreateCommitmentRequest):
         updated_by=request.user,
     )
     set_tags(commitment, body.tags)
+    check_milestones(None, body.milestones, len(body.parts))
+    parts = []
     for given in body.parts:
         if given.id is not None:
             raise HttpError(400, "New parts have no id")
         plan = plan_part(None, change_of(given), {}, today_for(request.user))
-        apply(plan, Part(commitment=commitment))
+        parts.append(apply(plan, Part(commitment=commitment)))
+    save_definitions(commitment, body.milestones, parts, {})
+    sync_milestones(commitment)
     return reloaded(commitment.id, viewer)
 
 
@@ -334,6 +435,9 @@ def update_commitment(
         plans, deleted = plan_parts(
             commitment, body.parts, body.decisions, today_for(request.user)
         )
+    if body.milestones is not None:
+        count = len(body.parts) if body.parts is not None else commitment.parts.count()
+        definitions = check_milestones(commitment, body.milestones, count)
     result = {"applied": False, "plans": plans_out(plans), "deleted_parts": [p.id for p in deleted]}
     if dry_run:
         return 200, {**result, "commitment": None}
@@ -347,10 +451,20 @@ def update_commitment(
     commitment.save()
     if body.tags is not None:
         set_tags(commitment, body.tags)
+    if body.milestones is not None:
+        # Before the parts, so a split doesn't keep a copy of one dropped.
+        listed = {d.id for d in body.milestones}
+        MilestoneDefinition.objects.filter(
+            id__in=[i for i in definitions if i not in listed]
+        ).delete()
     for part in deleted:
         part.delete()
-    for part, plan in plans:
-        apply(plan, part or Part(commitment=commitment))
+    parts = [apply(plan, part or Part(commitment=commitment)) for part, plan in plans]
+    if body.milestones is not None:
+        if body.parts is None:
+            parts = list(commitment.parts.all())
+        save_definitions(commitment, body.milestones, parts, definitions)
+    sync_milestones(commitment)
     return 200, {**result, "applied": True, "commitment": reloaded(commitment.id, viewer)}
 
 
@@ -379,6 +493,7 @@ def change_occurrence(
     occurrence.save()
     commitment.updated_by = request.user
     commitment.save(update_fields=["updated_by", "updated_at"])
+    sync_milestones(commitment)
     return reloaded(commitment.id, viewer)
 
 
@@ -466,3 +581,46 @@ def preview(request: HttpRequest, body: PreviewRequest):
         "bars": bars_out([p for p in after.placed if p.commitment is draft]),
         "plans": plans_out(plans),
     }
+
+
+REVIEWED = [MilestoneReview.ON_TRACK, MilestoneReview.NEEDS_CHANGE]
+
+
+@capacity_v1_router.get("milestones", response={200: list[MilestoneSchema]})
+def list_milestones(
+    request: HttpRequest, person: Optional[int] = None, due_before: Optional[date] = None
+):
+    """Milestones to review, soonest first: those not yet reviewed that are
+    overdue, then all those due from today to `due_before` (by default, two
+    weeks ahead). For the commitments involving `person` (by default, you)
+    that you can see in full."""
+    viewer = Viewer(request.user)
+    user_id = viewer.person(person).user.id if person is not None else request.user.id
+    today = today_for(request.user)
+    due_before = due_before or today + timedelta(days=14)
+    milestones = (
+        milestones_of(viewer, [user_id])
+        .filter(due_date__lte=due_before)
+        .exclude(due_date__lt=today, review__in=REVIEWED)
+        .order_by("due_date", "id")[:200]
+    )
+    return milestones_out(milestones, viewer)
+
+
+@capacity_v1_router.post("milestones/{milestone_id}/review", response={200: MilestoneSchema})
+def review_milestone(request: HttpRequest, milestone_id: int, body: ReviewRequest):
+    """Anyone who can change the commitment can review its milestones.
+    `pending` takes a review back."""
+    viewer = Viewer(request.user)
+    milestone = milestones_of(viewer).filter(id=milestone_id).first()
+    if milestone is None:
+        raise HttpError(404, "Milestone not found")
+    if not viewer.can_change(milestone.definition.commitment):
+        raise HttpError(403, "You can't review this milestone")
+    pending = body.review == MilestoneReview.PENDING
+    milestone.review = body.review
+    milestone.review_notes = "" if pending else body.notes
+    milestone.reviewed_by = None if pending else request.user
+    milestone.reviewed_at = None if pending else timezone.now()
+    milestone.save()
+    return milestones_out([milestone], viewer)[0]

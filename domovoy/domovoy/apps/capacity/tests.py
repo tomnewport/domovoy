@@ -692,6 +692,349 @@ class PreviewTests(PlannerTestCase):
         self.assertEqual(homes, [{"id": self.secret.id, "name": "Secret project", "member_ids": [self.alice.id]}])
 
 
+TRIAL_MILESTONES = [
+    {
+        "name": "Preparation check",
+        "anchor": "preparation_start",
+        "offset_days": 7,
+        "part": 0,
+    },
+    {
+        "name": "Preparation done",
+        "anchor": "occurrence_start",
+        "offset_days": -1,
+        "part": 0,
+    },
+]
+LINES_LEARNT = {
+    "name": "Lines learnt",
+    "anchor": "occurrence_start",
+    "offset_days": -1,
+    "part": 0,
+    "per_occurrence": True,
+}
+
+
+@mock.patch(
+    "domovoy.apps.capacity.api.v1.api.today_for", return_value=date(2027, 2, 20)
+)
+class MilestoneTests(PlannerTestCase):
+    """Milestones (docs/CAPACITY.md): where they go, how they follow their
+    occurrences, and reviewing them."""
+
+    def milestones(self, client=None, **query):
+        params = "&".join(f"{key}={value}" for key, value in query.items())
+        response = (client or self.as_alice).get(
+            f"/api/capacity/v1/milestones?{params}"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def review(self, milestone_id, review, notes="", client=None):
+        return (client or self.as_alice).post_json(
+            f"/api/capacity/v1/milestones/{milestone_id}/review",
+            {"review": review, "notes": notes},
+        )
+
+    def all_due(self, client=None):
+        return {
+            (m["name"], m["occurrence_index"]): m
+            for m in self.milestones(client, due_before="2028-01-01")
+        }
+
+    def test_the_trial(self, _today):
+        commitment = self.create(
+            self.as_alice, self.secret, TRIAL, name="Trial", milestones=TRIAL_MILESTONES
+        )
+        part_id = commitment["parts"][0]["id"]
+        self.assertEqual(
+            [(d["name"], d["part_id"], d["date"]) for d in commitment["milestones"]],
+            [("Preparation check", part_id, None), ("Preparation done", part_id, None)],
+        )
+        due = {name: m["due_date"] for (name, _), m in self.all_due().items()}
+        # Preparation runs from 15 to 28 February; the trial starts on 1 March.
+        self.assertEqual(
+            due, {"Preparation check": "2027-02-22", "Preparation done": "2027-02-28"}
+        )
+
+    def test_the_theatre_production_one_per_rehearsal(self, _today):
+        self.create(
+            self.as_alice, self.band, THEATRE, name="Play", milestones=[LINES_LEARNT]
+        )
+        listed = self.milestones(due_before="2028-01-01")
+        self.assertEqual(
+            [m["due_date"] for m in listed],
+            ["2027-03-31", "2027-04-07", "2027-04-14", "2027-04-21",
+             "2027-04-28", "2027-05-05", "2027-05-12", "2027-05-19"],
+        )  # fmt: skip
+        self.assertEqual([m["occurrence_index"] for m in listed], list(range(8)))
+        self.assertEqual({m["part_name"] for m in listed}, {"Rehearsals"})
+
+    def test_other_anchors(self, _today):
+        self.create(
+            self.as_alice,
+            self.band,
+            THEATRE,
+            name="Play",
+            milestones=[
+                {
+                    "name": "Fee",
+                    "anchor": "date",
+                    "date": "2027-04-01",
+                    "offset_days": 2,
+                },
+                {"name": "Last night", "anchor": "occurrence_end", "part": 1},
+                {
+                    "name": "Get in",
+                    "anchor": "preparation_start",
+                    "offset_days": -3,
+                    "part": 1,
+                },
+                {
+                    "name": "Debrief",
+                    "anchor": "wrap_up_end",
+                    "offset_days": 1,
+                    "part": 1,
+                },
+                {"name": "First rehearsal", "anchor": "occurrence_start", "part": 0},
+            ],
+        )
+        due = {name: m["due_date"] for (name, _), m in self.all_due().items()}
+        self.assertEqual(
+            due,
+            {
+                "Fee": "2027-04-03",
+                "Last night": "2027-06-06",
+                "Get in": "2027-05-29",  # no preparation: from the start
+                "Debrief": "2027-06-07",  # no wrap-up: from the end
+                "First rehearsal": "2027-04-01",  # once, for the first only
+            },
+        )
+
+    def test_moving_an_occurrence_moves_its_milestone_and_keeps_the_review(
+        self, _today
+    ):
+        commitment = self.create(
+            self.as_alice, self.band, THEATRE, name="Play", milestones=[LINES_LEARNT]
+        )
+        part_id = commitment["parts"][0]["id"]
+        third = self.all_due()[("Lines learnt", 2)]
+        self.assertEqual(self.review(third["id"], "on_track").status_code, 200)
+
+        url = f"/api/capacity/v1/parts/{part_id}/occurrences"
+        self.as_alice.patch_json(
+            f"{url}/2", {"start": "2027-04-16"}
+        )  # Thursday to Friday
+        self.as_alice.patch_json(f"{url}/3", {"cancelled": True})
+        moved = self.all_due()
+        self.assertEqual(
+            (moved[("Lines learnt", 2)]["id"], moved[("Lines learnt", 2)]["due_date"]),
+            (third["id"], "2027-04-15"),
+        )
+        self.assertEqual(moved[("Lines learnt", 2)]["review"], "on_track")
+        self.assertNotIn(("Lines learnt", 3), moved)  # cancelled: nothing to review
+        self.assertEqual(len(moved), 7)
+
+    def test_moving_or_extending_a_part_moves_its_milestones(self, _today):
+        milestones = [
+            *TRIAL_MILESTONES,
+            {"name": "Invoice", "anchor": "wrap_up_end", "part": 0},
+        ]
+        commitment = self.create(
+            self.as_alice, self.secret, TRIAL, name="Trial", milestones=milestones
+        )
+        done = self.all_due()[("Preparation done", 0)]
+        self.review(done["id"], "needs_change", notes="Witness statements late")
+
+        part = {**TRIAL[0], "id": commitment["parts"][0]["id"]}
+        moved = {
+            **part,
+            "start_date": "2027-03-08",
+            "main": {**part["main"], "days": 21},
+        }
+        response = self.as_alice.patch_json(
+            f"/api/capacity/v1/commitments/{commitment['id']}", {"parts": [moved]}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        due = self.all_due()
+        self.assertEqual(
+            {name: m["due_date"] for (name, _), m in due.items()},
+            {
+                "Preparation check": "2027-03-01",
+                "Preparation done": "2027-03-07",
+                "Invoice": "2027-03-30",  # 21 days from 8 March, then 2 of wrap-up
+            },
+        )
+        kept = due[("Preparation done", 0)]
+        self.assertEqual(kept["id"], done["id"])
+        self.assertEqual(
+            (kept["review"], kept["review_notes"]),
+            ("needs_change", "Witness statements late"),
+        )
+
+    def test_a_split_keeps_past_milestones_and_their_reviews(self, today):
+        today.return_value = date(2027, 5, 20)  # 5, 12 and 19 May are past
+        commitment = self.create(
+            self.as_alice,
+            self.secret,
+            [WEDNESDAYS],
+            name="Rehearsals",
+            milestones=[LINES_LEARNT],
+        )
+        part_id = commitment["parts"][0]["id"]
+        due = self.all_due()
+        self.review(due[("Lines learnt", 0)]["id"], "on_track")
+        self.review(due[("Lines learnt", 3)]["id"], "needs_change")
+
+        tuesdays = {**WEDNESDAYS, "id": part_id, "start_date": "2027-05-04"}
+        response = self.as_alice.patch_json(
+            f"/api/capacity/v1/commitments/{commitment['id']}", {"parts": [tuesdays]}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        result = response.json()["commitment"]
+        old, new = result["parts"]
+        self.assertEqual(
+            sorted((d["part_id"], d["id"]) for d in result["milestones"]),
+            sorted(
+                [(old["id"], mock.ANY), (new["id"], commitment["milestones"][0]["id"])]
+            ),
+        )
+        listed = self.load(self.as_alice, "2027-05-01", "2027-05-31")["milestones"]
+        self.assertEqual(
+            [(m["part_id"], m["due_date"], m["review"]) for m in listed],
+            [
+                (old["id"], "2027-05-04", "on_track"),
+                (old["id"], "2027-05-11", "pending"),
+                (old["id"], "2027-05-18", "pending"),
+                (new["id"], "2027-05-24", "needs_change"),  # Tuesday 25 May, less a day
+            ],
+        )
+
+    def test_editing_definitions(self, _today):
+        commitment = self.create(
+            self.as_alice, self.secret, TRIAL, name="Trial", milestones=TRIAL_MILESTONES
+        )
+        check, done = commitment["milestones"]
+        url = f"/api/capacity/v1/commitments/{commitment['id']}"
+        response = self.as_alice.patch_json(
+            url,
+            {
+                "milestones": [
+                    {**TRIAL_MILESTONES[0], "id": check["id"], "offset_days": 10},
+                    {"name": "Skeleton argument", "anchor": "occurrence_start",
+                     "offset_days": -7, "part": 0},
+                ]
+            },
+        )  # fmt: skip
+        self.assertEqual(response.status_code, 200, response.content)
+        names = [d["name"] for d in response.json()["commitment"]["milestones"]]
+        self.assertEqual(names, ["Preparation check", "Skeleton argument"])
+        due = {name: m["due_date"] for (name, _), m in self.all_due().items()}
+        self.assertEqual(
+            due, {"Preparation check": "2027-02-25", "Skeleton argument": "2027-02-22"}
+        )
+
+        for body, status in (
+            ({"milestones": [{**TRIAL_MILESTONES[0], "part": 1}]}, 400),  # no such part
+            (
+                {"milestones": [{**TRIAL_MILESTONES[0], "id": done["id"]}]},
+                400,
+            ),  # deleted
+            ({"milestones": [{"name": "Fee", "anchor": "date"}]}, 422),  # no date
+            (
+                {"milestones": [{"name": "Fee", "anchor": "occurrence_start"}]},
+                422,
+            ),  # no part
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    self.as_alice.patch_json(url, body).status_code, status
+                )
+
+    def test_review_list(self, today):
+        today.return_value = date(2027, 2, 25)
+        self.create(
+            self.as_alice,
+            self.secret,
+            TRIAL,
+            name="Trial",
+            milestones=[
+                *TRIAL_MILESTONES,
+                {"name": "Fee", "anchor": "date", "date": "2027-04-01"},
+            ],
+        )
+        listed = self.milestones()
+        # Overdue first, then the next two weeks; the fee is further off.
+        self.assertEqual(
+            [(m["name"], m["due_date"]) for m in listed],
+            [("Preparation check", "2027-02-22"), ("Preparation done", "2027-02-28")],
+        )
+        check, done = listed
+        self.assertTrue(check["can_review"])
+
+        self.review(check["id"], "on_track")  # reviewed, so no longer listed
+        response = self.review(done["id"], "needs_change", notes="Bundle not agreed")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            (response.json()["review"], response.json()["reviewed_by_name"]),
+            ("needs_change", self.alice.name_short),
+        )
+        self.assertEqual([m["name"] for m in self.milestones()], ["Preparation done"])
+
+        undone = self.review(done["id"], "pending", notes="ignored").json()
+        self.assertEqual(
+            (undone["review_notes"], undone["reviewed_by_name"]), ("", None)
+        )
+        self.assertEqual(len(self.milestones(due_before="2027-04-01")), 2)
+
+    def test_who_can_review(self, _today):
+        in_flat = self.create(
+            self.as_alice, self.flat, HOLIDAY, name="Holiday",
+            milestones=[{"name": "Passports", "anchor": "occurrence_start",
+                         "offset_days": -30, "part": 0}],
+        )  # fmt: skip
+        self.create(
+            self.as_alice, self.secret, TRIAL, name="Trial", milestones=TRIAL_MILESTONES
+        )
+        trial_check = self.all_due()[("Preparation check", 0)]
+
+        # Bob sees the flat's milestone (it's his too) but can only view the flat.
+        [passports] = self.milestones(
+            self.as_bob, person=self.alice.id, due_before="2028-01-01"
+        )
+        self.assertEqual(passports["commitment_id"], in_flat["id"])
+        self.assertFalse(passports["can_review"])
+        self.assertEqual(
+            self.review(passports["id"], "on_track", client=self.as_bob).status_code,
+            403,
+        )
+        # Alice shares her load only: her trial is hidden from him.
+        self.assertEqual(
+            self.review(trial_check["id"], "on_track", client=self.as_bob).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.as_bob.get(
+                f"/api/capacity/v1/milestones?person={self.carol.id}"
+            ).status_code,
+            404,
+        )
+
+    def test_load_lists_milestones_in_its_range(self, _today):
+        self.create(
+            self.as_alice, self.secret, TRIAL, name="Trial", milestones=TRIAL_MILESTONES
+        )
+        february = self.load(self.as_alice, "2027-02-22", "2027-02-28")["milestones"]
+        self.assertEqual(
+            [m["name"] for m in february], ["Preparation check", "Preparation done"]
+        )
+        self.assertEqual(
+            self.load(self.as_alice, "2027-03-01", "2027-03-07")["milestones"], []
+        )
+        as_bob = self.load(self.as_bob, "2027-02-22", "2027-02-28", self.alice)
+        self.assertEqual(as_bob["milestones"], [])  # load only
+
+
 class PatternTests(SimpleTestCase):
     def test_once(self):
         self.assertEqual(nominal_dates(date(2027, 1, 1), None), [date(2027, 1, 1)])

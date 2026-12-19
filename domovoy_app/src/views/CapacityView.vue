@@ -6,6 +6,7 @@ import AuthWall from '@/components/auth/AuthWall.vue'
 import CapacityCalendar from '@/components/capacity/CapacityCalendar.vue'
 import CapacityWeeks from '@/components/capacity/CapacityWeeks.vue'
 import CommitmentEditor from '@/components/capacity/CommitmentEditor.vue'
+import MilestoneReviews from '@/components/capacity/MilestoneReviews.vue'
 import OccurrenceDialog from '@/components/capacity/OccurrenceDialog.vue'
 import type { Preview } from '@/components/capacity/draft'
 import {
@@ -22,7 +23,8 @@ import { readPreference, writePreference } from '@/utils/preferences'
 // The capacity planner: whose capacity, and their year as a calendar (or a
 // list of weeks, the default on phones). Weeks are fetched as you scroll.
 // Commitments are added and changed in an editor beside the calendar, which
-// shows the draft on it as you go.
+// shows the draft on it as you go. Otherwise, milestones to review are beside
+// it (above the weeks on phones).
 const capacityStore = useCapacityStore()
 const homesStore = useHomesStore()
 const sessionStore = useSessionStore()
@@ -96,14 +98,15 @@ onMounted(async () => {
   personId.value = sessionStore.session?.id ?? null
 })
 
-/** Fetch the loaded weeks again, after a change. */
+/** Fetch the loaded weeks, and the milestones to review, again after a change. */
 function refresh() {
   fetchWeeks(first.value, count.value, true)
+  if (personId.value !== null) capacityStore.loadReviews(personId.value)
 }
 
 // Editing: the commitment open in the editor (id null for a new one), its
 // preview, and the occurrence open on its own.
-const editing = ref<{ id: number | null } | null>(null)
+const editing = ref<{ id: number | null; partId?: number | null } | null>(null)
 const preview = ref<Preview | null>(null)
 const previewOf = ref({ name: '', tentative: false })
 function showPreview(result: Preview | null, draft: { name: string; tentative: boolean }) {
@@ -113,9 +116,13 @@ function showPreview(result: Preview | null, draft: { name: string; tentative: b
 const occurrence = ref<{ commitmentId: number; partId: number; index: number } | null>(null)
 const canAdd = computed(() => (capacityStore.homes ?? []).length > 0)
 
-function openEditor(id: number | null) {
+function openEditor(id: number | null, partId: number | null = null) {
   preview.value = null
-  editing.value = { id }
+  editing.value = { id, partId }
+}
+
+function showDay(day: string) {
+  if (view.value === 'calendar') calendar.value?.scrollToDate(day)
 }
 function closeEditor() {
   editing.value = null
@@ -264,10 +271,16 @@ const legend = [
             :today="today"
             :ghost="ghost"
             @extend="extend"
-            @edit="openEditor"
+            @edit="(id) => openEditor(id)"
             @edit-occurrence="(target) => (occurrence = target)"
           />
           <div v-else class="capacity__weeks">
+            <MilestoneReviews
+              v-if="!mdAndUp && personId !== null"
+              :person-id="personId"
+              :today="today"
+              @edit="openEditor"
+            />
             <CapacityWeeks :load="capacityStore.load" :mondays="mondays" :today="today" />
             <div class="d-flex justify-center pa-2">
               <v-btn variant="text" @click="extend('after')">More weeks</v-btn>
@@ -280,9 +293,18 @@ const legend = [
               :start="previewRange.start"
               :end="previewRange.end"
               :default-date="today"
+              :focus-part-id="editing.partId"
               @preview="showPreview"
               @saved="saved"
               @close="closeEditor"
+            />
+          </aside>
+          <aside v-else-if="mdAndUp && personId !== null" class="capacity__side">
+            <MilestoneReviews
+              :person-id="personId"
+              :today="today"
+              @edit="openEditor"
+              @show="showDay"
             />
           </aside>
         </div>
@@ -299,6 +321,7 @@ const legend = [
               :start="previewRange.start"
               :end="previewRange.end"
               :default-date="today"
+              :focus-part-id="editing.partId"
               @preview="showPreview"
               @saved="saved"
               @close="closeEditor"
@@ -362,6 +385,12 @@ const legend = [
   overflow-y: auto;
   max-width: 900px;
   margin: 0 auto;
+}
+.capacity__side {
+  width: 320px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 .capacity__editor {
   width: 400px;

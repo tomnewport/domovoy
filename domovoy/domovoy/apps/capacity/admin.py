@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from domovoy.apps.capacity.models import Commitment, Occurrence, Part, Tag
+from domovoy.apps.capacity.models import (
+    Commitment,
+    Milestone,
+    MilestoneDefinition,
+    Occurrence,
+    Part,
+    Tag,
+)
 
 
 class PartInline(admin.StackedInline):
@@ -29,3 +36,15 @@ class PartAdmin(admin.ModelAdmin):
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
     list_display = ["name", "home"]
+
+
+class MilestoneInline(admin.TabularInline):
+    model = Milestone
+    extra = 0
+    raw_id_fields = ["occurrence", "reviewed_by"]
+
+
+@admin.register(MilestoneDefinition)
+class MilestoneDefinitionAdmin(admin.ModelAdmin):
+    list_display = ["name", "commitment", "part", "anchor", "offset_days", "per_occurrence"]
+    inlines = [MilestoneInline]

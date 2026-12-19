@@ -6,6 +6,8 @@ export type Bar = components['schemas']['BarSchema']
 export type CommitmentSummary = components['schemas']['CommitmentSummarySchema']
 export type DayCapacity = components['schemas']['DayCapacity']
 export type Person = components['schemas']['PersonSchema']
+export type Milestone = components['schemas']['MilestoneSchema']
+export type MilestoneReview = components['schemas']['MilestoneReview']
 
 /** A draft being edited, as the calendar shows it: the load of the person
  * shown with the draft in place, from `start` to `end`, and its bars. */
@@ -175,4 +177,24 @@ export function weekStatus(week: WeekLoad | undefined): WeekStatus {
     text: `${confirmed}%`,
     description: notes.join(', ')
   }
+}
+
+export interface MilestoneStatus {
+  title: string
+  icon: string
+  color: string | undefined
+}
+
+/** How a milestone stands, in words, an icon and (as well) a colour. */
+export function milestoneStatus(milestone: Milestone, today: string): MilestoneStatus {
+  if (milestone.review === 'on_track') {
+    return { title: 'On track', icon: 'mdi-check-circle', color: STATUS_COLORS.good }
+  }
+  if (milestone.review === 'needs_change') {
+    return { title: 'Needs change', icon: 'mdi-alert', color: STATUS_COLORS.warning }
+  }
+  if (milestone.due_date < today) {
+    return { title: 'Overdue for review', icon: 'mdi-flag', color: STATUS_COLORS.critical }
+  }
+  return { title: 'Not yet reviewed', icon: 'mdi-flag-outline', color: undefined }
 }

@@ -7,6 +7,8 @@ import type {
   CommitmentSummary,
   DayCapacity,
   DayLoad,
+  Milestone,
+  MilestoneReview,
   Person,
   WeekLoad
 } from '@/components/capacity/utilisation'
@@ -22,6 +24,7 @@ export interface PersonLoad {
   weeks: Map<string, WeekLoad>
   bars: Map<string, Bar>
   commitments: Map<number, CommitmentSummary>
+  milestones: Map<number, Milestone>
 }
 
 function barKey(bar: Bar): string {
@@ -58,7 +61,8 @@ export const useCapacityStore = defineStore('capacity', () => {
       days: new Map(),
       weeks: new Map(),
       bars: new Map(),
-      commitments: new Map()
+      commitments: new Map(),
+      milestones: new Map()
     }
   }
 
@@ -97,6 +101,12 @@ export const useCapacityStore = defineStore('capacity', () => {
       for (const bar of data.bars) bars.set(barKey(bar), bar)
       const commitments = new Map(current.commitments)
       for (const commitment of data.commitments) commitments.set(commitment.id, commitment)
+      const milestones = new Map(
+        [...current.milestones].filter(
+          ([, m]) => !replace || m.due_date < data.start || m.due_date > data.end
+        )
+      )
+      for (const milestone of data.milestones) milestones.set(milestone.id, milestone)
       load.value = {
         userId,
         detail: person.detail,
@@ -104,11 +114,50 @@ export const useCapacityStore = defineStore('capacity', () => {
         days,
         weeks,
         bars,
-        commitments
+        commitments,
+        milestones
       }
     } finally {
       loading.value--
     }
+  }
+
+  // Milestones to review (overdue, then the next two weeks) for one person.
+  const reviews = ref<Milestone[] | null>(null)
+  const reviewsError = ref<string | null>(null)
+  let reviewsFor: number | null = null
+
+  async function loadReviews(userId: number): Promise<void> {
+    if (reviewsFor !== userId) reviews.value = null
+    reviewsFor = userId
+    reviewsError.value = null
+    const { data, error } = await client.GET('/api/capacity/v1/milestones', {
+      params: { query: { person: userId } },
+      headers: getHeaders()
+    })
+    if (reviewsFor !== userId) return // switched meanwhile
+    if (data) reviews.value = data
+    else reviewsError.value = apiErrorMessage(error, 'Could not load milestones')
+  }
+
+  /** Records a review; returns the error message, if any. */
+  async function review(
+    milestoneId: number,
+    value: MilestoneReview,
+    notes = ''
+  ): Promise<string | null> {
+    const { data, error } = await client.POST('/api/capacity/v1/milestones/{milestone_id}/review', {
+      params: { path: { milestone_id: milestoneId } },
+      body: { review: value, notes },
+      headers: getHeaders()
+    })
+    if (!data) return apiErrorMessage(error, 'Could not save the review')
+    const current = load.value
+    if (current?.milestones.has(data.id)) {
+      load.value = { ...current, milestones: new Map(current.milestones).set(data.id, data) }
+    }
+    if (reviewsFor !== null) await loadReviews(reviewsFor)
+    return null
   }
 
   // Homes you can add commitments to.
@@ -127,6 +176,10 @@ export const useCapacityStore = defineStore('capacity', () => {
     loading,
     fetchWeeks,
     homes,
-    loadHomes
+    loadHomes,
+    reviews,
+    reviewsError,
+    loadReviews,
+    review
   }
 })

@@ -181,3 +181,72 @@ class Occurrence(models.Model):
         if self.cancelled:
             return []
         return shape.spans(self.start, self.length_override)
+
+
+class MilestoneAnchor(models.TextChoices):
+    DATE = "date"
+    PREPARATION_START = "preparation_start"
+    OCCURRENCE_START = "occurrence_start"
+    OCCURRENCE_END = "occurrence_end"
+    WRAP_UP_END = "wrap_up_end"
+
+
+class MilestoneDefinition(models.Model):
+    """Where a commitment's milestones go: a number of days from a date, or
+    from a point in its part's occurrences (each one, or only the first)."""
+
+    commitment = models.ForeignKey(
+        Commitment, on_delete=models.CASCADE, related_name="milestone_definitions"
+    )
+    part = models.ForeignKey(
+        Part,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="milestone_definitions",
+    )
+    name = models.CharField(max_length=128)
+    anchor = models.CharField(max_length=32, choices=MilestoneAnchor.choices)
+    offset_days = models.IntegerField(default=0)
+    date = models.DateField(null=True, blank=True)  # for the `date` anchor
+    per_occurrence = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["commitment", "id"]
+
+    def __str__(self):
+        return f"{self.commitment}: {self.name}"
+
+
+class MilestoneReview(models.TextChoices):
+    PENDING = "pending"
+    ON_TRACK = "on_track"
+    NEEDS_CHANGE = "needs_change"
+
+
+class Milestone(models.Model):
+    """A dated milestone to review. Tied to its occurrence, so it moves with
+    it and keeps its review (`capacity/milestones.py` keeps them in step)."""
+
+    definition = models.ForeignKey(
+        MilestoneDefinition, on_delete=models.CASCADE, related_name="milestones"
+    )
+    occurrence = models.ForeignKey(
+        Occurrence, on_delete=models.CASCADE, null=True, blank=True, related_name="milestones"
+    )
+    due_date = models.DateField()
+    review = models.CharField(
+        max_length=16, choices=MilestoneReview.choices, default=MilestoneReview.PENDING
+    )
+    review_notes = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["due_date", "id"]
+        indexes = [models.Index(fields=["due_date"], name="capacity_milestone_due")]
+
+    def __str__(self):
+        return f"{self.definition.name} on {self.due_date}"
