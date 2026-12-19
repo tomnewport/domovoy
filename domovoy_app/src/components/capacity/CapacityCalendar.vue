@@ -5,15 +5,20 @@ import type { PersonLoad } from '@/stores/capacity'
 import {
   SLOT_TITLES,
   STATUS_COLORS,
+  freeStyle,
+  freeText,
+  freeViews,
   milestoneStatus,
   percentText,
   slotStyle,
   slotViews,
   weekStatus,
   type Bar,
+  type FreeLoad,
   type Ghost,
   type Milestone,
-  type SlotView
+  type SlotView,
+  type WeekStatus
 } from './utilisation'
 
 // The year as week rows, Monday first. Each day shows its three slots,
@@ -24,12 +29,16 @@ import {
 // With a `ghost` (a draft being edited), days show the load with the draft
 // in place, its bars are drawn dashed, and days it takes over capacity are
 // outlined.
+//
+// With `free` (several people's shared free time), days show how much is
+// free instead, without commitments.
 const props = defineProps<{
   mondays: string[]
   load: PersonLoad | null
   zoom: 'in' | 'out'
   today: string
   ghost?: Ghost | null
+  free?: FreeLoad | null
 }>()
 const emit = defineEmits<{
   extend: [where: 'before' | 'after']
@@ -43,7 +52,9 @@ const WEEK = { weekStartsOn: 1 as const }
 const iso = (d: Date) => format(d, 'yyyy-MM-dd')
 const weekday = (day: string) => (parseISO(day).getDay() + 6) % 7 // Monday is 0
 
-const showBars = computed(() => props.zoom === 'in' && props.load?.detail === 'full')
+const showBars = computed(
+  () => props.zoom === 'in' && props.load?.detail === 'full' && !props.free
+)
 
 interface Item {
   key: string
@@ -120,7 +131,7 @@ function inLanes(items: Item[]): Item[] {
 const milestonesByDay = computed(() => {
   const byDay = new Map<string, Milestone[]>()
   const load = props.load
-  if (load?.detail !== 'full') return byDay
+  if (load?.detail !== 'full' || props.free) return byDay
   for (const milestone of load.milestones.values()) {
     const list = byDay.get(milestone.due_date) ?? []
     list.push(milestone)
@@ -149,15 +160,22 @@ const rows = computed(() => {
       const drafted = ghost && day >= ghost.start && day <= ghost.end
       const slots = drafted && normal ? slotViews(normal, ghost.days.get(day)) : stored
       const milestones = milestonesByDay.value.get(day) ?? []
-      return {
+      const free = props.free ? freeViews(props.free.days.get(day)) : null
+      const cell = {
         day,
         milestones,
         flag: milestones[0] ? milestoneStatus(milestones[0], props.today) : null,
         label: date.getDate() === 1 ? format(date, 'd MMM') : String(date.getDate()),
         today: day === props.today,
-        slots,
-        pushed: !!drafted && pushedOver(stored, slots)
+        slots: free ? [] : slots,
+        stripes: free
+          ? free.map((view) => ({ slot: view.slot, style: freeStyle(view) }))
+          : slots.map((view) => ({ slot: view.slot, style: slotStyle(view) })),
+        pushed: !free && !!drafted && pushedOver(stored, slots),
+        aria: ''
       }
+      cell.aria = free ? freeLabel(day, free) : dayLabel(cell)
+      return cell
     })
     const firstOfMonth = cells.find((c) => c.day.endsWith('-01'))
     const labelDate = firstOfMonth ? parseISO(firstOfMonth.day) : index === 0 ? start : null
@@ -173,9 +191,11 @@ const rows = computed(() => {
       items: items.filter((i) => i.lane < MAX_LANES),
       hidden: items.filter((i) => i.lane >= MAX_LANES).length,
       lanes: showBars.value ? Math.max(lanes, 1) : 0,
-      status: weekStatus(
-        (props.ghost?.weeks.has(monday) ? props.ghost.weeks : load?.weeks)?.get(monday)
-      )
+      status: props.free
+        ? freeWeek(monday)
+        : weekStatus(
+            (props.ghost?.weeks.has(monday) ? props.ghost.weeks : load?.weeks)?.get(monday)
+          )
     }
   })
 })
@@ -186,7 +206,39 @@ function slotLabel(view: SlotView): string {
   return parts.join(', ')
 }
 
-function dayLabel(cell: (typeof rows.value)[number]['cells'][number]): string {
+function freeWeek(monday: string): WeekStatus {
+  const week = props.free?.weeks.get(monday)
+  const round = (n: number) => Math.round(n * 10) / 10
+  const slots = (n: number) => `${round(n)} ${n === 1 ? 'slot' : 'slots'}`
+  const maybe = week?.maybe ? `, ${slots(week.maybe)} more if tentative work falls through` : ''
+  const whose = props.free?.mode === 'overlap' ? 'free for everyone' : 'free between them'
+  return {
+    level: 'free',
+    icon: null,
+    label: '',
+    text: week ? String(round(week.free)) : '',
+    description: week
+      ? `About ${slots(week.free)} (mornings, afternoons or evenings) ${whose}${maybe}.`
+      : ''
+  }
+}
+
+function freeLabel(day: string, views: ReturnType<typeof freeViews>): string {
+  const free = props.free
+  const date = format(parseISO(day), 'EEEE d MMMM yyyy')
+  const slots = views
+    .map((v) => `${SLOT_TITLES[v.slot]}: ${freeText(v, free?.mode ?? 'overlap', free?.people.length ?? 0)}`)
+    .join('; ')
+  return `${date}${day === props.today ? ', today' : ''}. ${slots}.`
+}
+
+function dayLabel(cell: {
+  day: string
+  today: boolean
+  slots: SlotView[]
+  pushed: boolean
+  milestones: Milestone[]
+}): string {
   const date = format(parseISO(cell.day), 'EEEE d MMMM yyyy')
   const loaded = cell.slots.filter((s) => s.confirmed || s.tentative)
   const slots = loaded.length ? loaded.map(slotLabel).join('; ') : 'nothing planned'
@@ -229,6 +281,21 @@ function hide() {
 const card = computed(() => {
   const a = active.value
   const load = props.load
+  const free = props.free
+  if (a && free) {
+    return {
+      ...a,
+      title: format(parseISO(a.day), 'EEEE d MMMM'),
+      free: freeViews(free.days.get(a.day)).map((view) => ({
+        slot: view.slot,
+        text: freeText(view, free.mode, free.people.length)
+      })),
+      slots: [],
+      milestones: [],
+      commitments: [],
+      draft: null
+    }
+  }
   if (!a || !load) return null
   const date = parseISO(a.day)
   const normal = load.normal[weekday(a.day)]
@@ -256,6 +323,7 @@ const card = computed(() => {
   const draft = (ghost?.bars ?? []).filter((b) => b.first <= a.day && b.last >= a.day)
   return {
     ...a,
+    free: null,
     milestones: (milestonesByDay.value.get(a.day) ?? []).map((m) => ({
       ...m,
       status: milestoneStatus(m, props.today)
@@ -327,7 +395,9 @@ const statusColor = (level: string) =>
     <div class="cal__head" aria-hidden="true">
       <span></span>
       <span v-for="w in weekdays" :key="w" class="cal__weekday">{{ w }}</span>
-      <span class="cal__weekday">Week</span>
+      <span class="cal__weekday" :title="free ? 'Slots free in the week' : undefined">
+        {{ free ? 'Free slots' : 'Week' }}
+      </span>
     </div>
     <div class="cal__body">
       <div
@@ -347,7 +417,7 @@ const statusColor = (level: string) =>
             :style="{ gridColumn: column + 1 }"
             :class="{ 'cal__day--today': cell.today, 'cal__day--pushed': cell.pushed }"
             :data-day="cell.day"
-            :aria-label="dayLabel(cell)"
+            :aria-label="cell.aria"
           >
             <span v-if="zoom === 'in'" class="cal__date">{{ cell.label }}</span>
             <v-icon
@@ -359,10 +429,10 @@ const statusColor = (level: string) =>
             />
             <span class="cal__slots">
               <span
-                v-for="slot in cell.slots"
-                :key="slot.slot"
+                v-for="stripe in cell.stripes"
+                :key="stripe.slot"
                 class="cal__slot"
-                :style="slotStyle(slot)"
+                :style="stripe.style"
               ></span>
             </span>
           </button>
@@ -411,6 +481,10 @@ const statusColor = (level: string) =>
           </template>
         </v-card-item>
         <v-card-text class="pt-2">
+          <div v-for="slot in card.free ?? []" :key="slot.slot" class="d-flex justify-space-between ga-3">
+            <span>{{ SLOT_TITLES[slot.slot] }}</span>
+            <span class="text-medium-emphasis text-right">{{ slot.text }}</span>
+          </div>
           <div v-for="slot in card.slots" :key="slot.slot" class="d-flex justify-space-between ga-3">
             <span>{{ SLOT_TITLES[slot.slot] }}</span>
             <span class="text-medium-emphasis">
@@ -463,7 +537,10 @@ const statusColor = (level: string) =>
               </template>
             </div>
           </div>
-          <div v-else-if="load?.detail === 'load'" class="text-body-small text-medium-emphasis mt-2">
+          <div
+            v-else-if="!card.free && load?.detail === 'load'"
+            class="text-body-small text-medium-emphasis mt-2"
+          >
             Shares how busy they are, not what with.
           </div>
         </v-card-text>

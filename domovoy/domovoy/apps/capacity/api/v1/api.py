@@ -18,6 +18,7 @@ from domovoy.apps.capacity.api.v1.schemas import (
     CommitmentSchema,
     CreateCommitmentRequest,
     DecisionRequest,
+    FreeSchema,
     HomeChoiceSchema,
     LoadSchema,
     MilestoneDefinitionRequest,
@@ -31,6 +32,7 @@ from domovoy.apps.capacity.api.v1.schemas import (
     TotalsSchema,
     UpdateCommitmentRequest,
 )
+from domovoy.apps.capacity.free import Mode, free_for
 from domovoy.apps.capacity.load import MAX_RANGE_DAYS, Source, load_for
 from domovoy.apps.capacity.milestones import sync_milestones
 from domovoy.apps.capacity.models import (
@@ -673,3 +675,38 @@ def list_tags(request: HttpRequest, person: Optional[int] = None):
     viewer = Viewer(request.user)
     target = in_full(viewer.person(person if person is not None else request.user.id))
     return tags_of(target.user)
+
+
+@capacity_v1_router.get("free", response={200: FreeSchema})
+def get_free(
+    request: HttpRequest,
+    start: date,
+    end: date,
+    people: list[int] = Query(...),
+    mode: Mode = Mode.OVERLAP,
+):
+    """Shared free time per day and slot, from `start` to `end` widened to
+    whole weeks: when all of `people` are free (`overlap`), or how much free
+    time they have between them (`union`). From their load per slot only, so
+    it works for anyone you can see and shows nothing of their commitments."""
+    check_range(start, end)
+    viewer = Viewer(request.user)
+    persons = [viewer.person(user_id) for user_id in dict.fromkeys(people)]
+    free = free_for(viewer, persons, start, end, mode)
+    return {
+        "start": free.start,
+        "end": free.end,
+        "mode": free.mode,
+        "people": [p.user.id for p in persons],
+        "days": [
+            {
+                "date": day,
+                "normal": slot_values(f.normal),
+                "free": slot_values(f.free),
+                "maybe": slot_values(f.maybe),
+                "count": slot_values(f.count),
+            }
+            for day, f in free.days.items()
+        ],
+        "weeks": free.weeks,
+    }

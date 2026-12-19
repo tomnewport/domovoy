@@ -198,3 +198,68 @@ export function milestoneStatus(milestone: Milestone, today: string): MilestoneS
   }
   return { title: 'Not yet reviewed', icon: 'mdi-flag-outline', color: undefined }
 }
+
+// Shared free time (overlap or union of several people). A one-hue ramp,
+// darker for a little free time, lighter for more: some, half or more, and
+// all of what is normally available. Checked as an ordered ramp against the
+// dark background; never on screen with the status colours.
+export type FreeDay = components['schemas']['FreeDaySchema']
+export type FreeWeek = components['schemas']['FreeWeekSchema']
+export type FreeMode = components['schemas']['Mode']
+export const FREE_COLORS = ['#1b64be', '#338ced', '#84b9f3'] as const
+export const FREE_TITLES = ['Some free', 'Half or more free', 'All free'] as const
+
+export interface FreeLoad {
+  mode: FreeMode
+  people: number[]
+  days: Map<string, FreeDay>
+  weeks: Map<string, FreeWeek>
+}
+
+export interface FreeSlotView {
+  slot: SlotName
+  normal: number
+  free: number
+  maybe: number // more, if tentative work doesn't happen
+  count: number // people with some free capacity
+  level: number // 0 for none, then an index into FREE_COLORS + 1
+}
+
+function freeLevel(free: number, normal: number): number {
+  if (free <= 0 || normal <= 0) return 0
+  const share = free / normal
+  return share >= 1 ? 3 : share >= 0.5 ? 2 : 1
+}
+
+export function freeViews(day: FreeDay | undefined): FreeSlotView[] {
+  return SLOTS.map((slot) => {
+    const normal = day?.normal[slot] ?? 0
+    const free = day?.free[slot] ?? 0
+    const maybe = day?.maybe[slot] ?? 0
+    return { slot, normal, free, maybe, count: day?.count[slot] ?? 0, level: freeLevel(free, normal) }
+  })
+}
+
+const freeFill = (level: number) =>
+  level ? FREE_COLORS[level - 1] : 'rgba(255, 255, 255, 0.09)'
+
+/** A slot's fill by how much is free, with what tentative work holds back
+ * hatched in the colour it would make. */
+export function freeStyle(view: FreeSlotView): Record<string, string> {
+  if (view.normal <= 0) return { backgroundColor: 'transparent' }
+  const style: Record<string, string> = { backgroundColor: freeFill(view.level) }
+  if (view.maybe > 0) {
+    const over = freeFill(freeLevel(view.free + view.maybe, view.normal))
+    style.backgroundImage = `repeating-linear-gradient(135deg, ${over} 0 2px, transparent 2px 5px)`
+  }
+  return style
+}
+
+export function freeText(view: FreeSlotView, mode: FreeMode, people: number): string {
+  if (view.normal <= 0) return 'not normally available'
+  const maybe = view.maybe ? `, ${view.free + view.maybe}% if tentative work falls through` : ''
+  if (mode === 'overlap') {
+    return view.free ? `${view.free}% free for all${maybe}` : `not free for all${maybe}`
+  }
+  return `${view.free}% free, ${view.count} of ${people} people${maybe}`
+}

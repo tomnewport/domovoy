@@ -448,6 +448,18 @@ more than all work, which counts it once.
 Query param `person` (default yourself). The tags in their homes, one
 spelling each, by name. `403` for someone who shares their load only.
 
+### `GET /free` — shared free time
+Query params `start`, `end` (widened to whole weeks, at most 3 years),
+`people` (repeatable, required; `404` for anyone you can't see) and `mode`:
+`overlap` (default; when all of them are free) or `union` (their free time
+added up). A person's free capacity in a slot is their normal capacity less
+their load, never below 0. `200` → `FreeSchema`: `start`, `end`, `mode`,
+`people` and, for every day, `days[]` with per slot, in % of a slot:
+`normal` (overlap: the least; union: the sum), `free` (tentative work counted
+as busy), `maybe` (more if it doesn't happen) and `count` (how many have some
+free); `weeks[]` with `free` and `maybe` in slots. Built from load per slot
+only, so it works at every sharing level and names no commitments.
+
 ### `GET /homes` — homes you can add commitments to
 `200` → `list[HomeChoiceSchema]`: `id`, `name`, `member_ids`, for the homes
 with the planner on where you could add one.

@@ -1,10 +1,12 @@
 # Capacity planning (design)
 
-> **Status: proposed, not built.** This describes a planned feature, unlike the
-> other docs here, which describe the app as it is. Tracking issue:
-> [#58](https://github.com/tomnewport/domovoy/issues/58).
-> Decisions were agreed in December 2026; [open points](#open-points) are
-> listed at the end.
+> **Status: built** ([#71](https://github.com/tomnewport/domovoy/pull/71)).
+> This is the design, kept for its reasoning; [API.md](API.md),
+> [DATA_MODEL.md](DATA_MODEL.md) and [ARCHITECTURE.md](ARCHITECTURE.md)
+> describe the app as it is, and win where they differ. Tracking issue:
+> [#58](https://github.com/tomnewport/domovoy/issues/58). Decisions were
+> agreed in December 2026; the [open points](#open-points) were built as
+> proposed.
 
 ## Purpose
 
@@ -273,7 +275,7 @@ coming weeks.
 Rendering a year is 52 rows × 7 days × 3 slots, about 1,100 cells; plain DOM is
 fine. Virtualise only if several years scroll at once.
 
-## API sketch (provisional)
+## API sketch (provisional; see [API.md](API.md) for the API as built)
 
 Under `/api/capacity/v1/`:
 
@@ -297,10 +299,8 @@ Under `/api/capacity/v1/`:
   capacity spans homes. #33 (a timezone per home, for job deadlines) is
   separate.
 - **Joining homes.** Joining a home adds all its commitments to your load,
-  including ones planned before you joined. Leaving removes them. There is no
-  way to join a home yet. Membership rows are
-  only created with a new home. Invites will be links, because email isn't sent
-  (#12).
+  including ones planned before you joined. Leaving removes them. Invites are
+  links (#61), because email isn't sent (#12).
 
 ## Open points
 

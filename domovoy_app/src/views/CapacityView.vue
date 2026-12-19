@@ -11,6 +11,8 @@ import MilestoneReviews from '@/components/capacity/MilestoneReviews.vue'
 import OccurrenceDialog from '@/components/capacity/OccurrenceDialog.vue'
 import type { Preview } from '@/components/capacity/draft'
 import {
+  FREE_COLORS,
+  FREE_TITLES,
   FULL_FROM,
   OVER_FROM,
   STATUS_COLORS,
@@ -23,7 +25,8 @@ import { readPreference, writePreference } from '@/utils/preferences'
 
 // The capacity planner: whose capacity, and their year as a calendar (or a
 // list of weeks, the default on phones, or hours by tag). Weeks are fetched
-// as you scroll. A tag narrows it all to one type of work.
+// as you scroll. A tag narrows it all to one type of work. Or several
+// people's shared free time: when all are free, or how much between them.
 // Commitments are added and changed in an editor beside the calendar, which
 // shows the draft on it as you go. Otherwise, milestones to review are beside
 // it (above the weeks on phones).
@@ -49,6 +52,10 @@ const mondays = computed(() =>
 const zoom = ref(readPreference('capacity-zoom', ['out', 'in'] as const, 'out'))
 watch(zoom, (value) => writePreference('capacity-zoom', value))
 const view = ref<'calendar' | 'weeks' | 'totals'>(smAndDown.value ? 'weeks' : 'calendar')
+// One person's capacity, or several people's free time (on the calendar).
+const mode = ref<'person' | 'overlap' | 'union'>('person')
+const together = ref<number[]>([])
+const shownView = computed(() => (mode.value === 'person' ? view.value : 'calendar'))
 
 const plannerOn = computed(() => (homesStore.homes ?? []).some((h) => h.capacity_enabled))
 const personId = ref<number | null>(null)
@@ -68,11 +75,13 @@ const people = computed(() =>
 
 async function fetchWeeks(from: Date, weeks: number, replace = false) {
   const id = personId.value
-  if (id === null) return
+  const free = mode.value === 'person' ? null : mode.value
+  if (id === null || (free && !together.value.length)) return
   for (let done = 0; done < weeks; done += MAX_FETCH) {
     const start = addWeeks(from, done)
     const end = addDays(addWeeks(start, Math.min(MAX_FETCH, weeks - done)), -1)
-    await capacityStore.fetchWeeks(id, iso(start), iso(end), replace, tag.value)
+    if (free) await capacityStore.fetchFree(together.value, free, iso(start), iso(end))
+    else await capacityStore.fetchWeeks(id, iso(start), iso(end), replace, tag.value)
   }
 }
 
@@ -102,6 +111,16 @@ watch(personId, async (id) => {
   if (id !== null && inFull.value) tags.value = await capacityStore.fetchTags(id)
 })
 watch(tag, () => fetchWeeks(first.value, count.value))
+watch(mode, (value) => {
+  if (value !== 'person' && !together.value.length) {
+    together.value = (capacityStore.people ?? []).map((p) => p.user.id) // fetches
+    return
+  }
+  fetchWeeks(first.value, count.value, true)
+})
+watch(together, () => {
+  if (mode.value !== 'person') fetchWeeks(first.value, count.value)
+})
 // Previews and totals cover the weeks loaded, up to the three years the API allows.
 const loadedRange = computed(() => {
   const start = mondays.value[0] ?? today
@@ -155,7 +174,7 @@ function saved() {
 
 const ghost = computed<Ghost | null>(() => {
   const result = preview.value
-  if (!editing.value || !result) return null
+  if (!editing.value || !result || mode.value !== 'person') return null
   // The draft involves only the members of its home.
   const person = result.people.find((p) => p.user_id === personId.value)
   if (!person) return null
@@ -172,6 +191,20 @@ const ghost = computed<Ghost | null>(() => {
 
 const calendar = ref<InstanceType<typeof CapacityCalendar> | null>(null)
 
+const freeLegend = [
+  ...FREE_COLORS.map((color, i) => ({ label: FREE_TITLES[i], style: { background: color } })),
+  {
+    label: 'More if tentative work falls through',
+    style: {
+      background: `repeating-linear-gradient(135deg, ${FREE_COLORS[2]} 0 2px, transparent 2px 5px)`
+    }
+  },
+  { label: 'Not free', style: { background: 'rgba(255, 255, 255, 0.09)' } },
+  {
+    label: 'Not normally available',
+    style: { outline: '1px dashed rgba(255, 255, 255, 0.3)', outlineOffset: '-1px' }
+  }
+]
 const legend = [
   { label: `Up to ${FULL_FROM}%`, style: { background: STATUS_COLORS.good } },
   { label: `${FULL_FROM}–${OVER_FROM}%`, style: { background: STATUS_COLORS.warning } },
@@ -195,7 +228,27 @@ const legend = [
       <v-toolbar color="secondary" title="Capacity" density="comfortable">
         <template v-if="plannerOn" #extension>
           <div class="d-flex align-center ga-2 px-3 w-100 flex-wrap">
+            <v-btn-toggle v-model="mode" mandatory density="compact" variant="outlined" divided>
+              <v-btn value="person" icon="mdi-account" aria-label="One person's capacity" />
+              <v-btn value="overlap" icon="mdi-set-center" aria-label="When everyone chosen is free" />
+              <v-btn value="union" icon="mdi-set-all" aria-label="Free time between them" />
+            </v-btn-toggle>
             <v-select
+              v-if="mode !== 'person'"
+              v-model="together"
+              :items="people"
+              :label="mode === 'overlap' ? 'When all are free' : 'Free time between'"
+              multiple
+              chips
+              density="compact"
+              variant="solo-filled"
+              flat
+              hide-details
+              class="capacity__together"
+              :item-props="true"
+            />
+            <v-select
+              v-else
               v-model="personId"
               :items="people"
               label="Whose capacity"
@@ -207,13 +260,20 @@ const legend = [
               :item-props="true"
             />
             <v-spacer />
-            <v-btn-toggle v-model="view" mandatory density="compact" variant="outlined" divided>
+            <v-btn-toggle
+              v-if="mode === 'person'"
+              v-model="view"
+              mandatory
+              density="compact"
+              variant="outlined"
+              divided
+            >
               <v-btn value="calendar" icon="mdi-calendar-month" aria-label="Calendar" />
               <v-btn value="weeks" icon="mdi-table" aria-label="Weeks as a table" />
               <v-btn value="totals" icon="mdi-sigma" aria-label="Hours by tag" />
             </v-btn-toggle>
             <v-select
-              v-if="inFull && tags.length"
+              v-if="mode === 'person' && inFull && tags.length"
               v-model="tag"
               :items="tags"
               label="Work"
@@ -227,7 +287,7 @@ const legend = [
               class="capacity__tag"
             />
             <v-btn-toggle
-              v-if="view === 'calendar'"
+              v-if="shownView === 'calendar'"
               v-model="zoom"
               mandatory
               density="compact"
@@ -238,7 +298,7 @@ const legend = [
               <v-btn value="in" icon="mdi-magnify-plus-outline" aria-label="Weeks in detail" />
             </v-btn-toggle>
             <v-btn
-              v-if="view === 'calendar'"
+              v-if="shownView === 'calendar'"
               variant="text"
               size="small"
               @click="calendar?.scrollToToday()"
@@ -282,14 +342,14 @@ const legend = [
         >
           {{ capacityStore.peopleError || capacityStore.loadError }}
         </v-alert>
-        <div v-if="view === 'calendar'" class="capacity__legend" aria-label="Key">
-          <span v-for="item in legend" :key="item.label" class="capacity__key">
+        <div v-if="shownView === 'calendar'" class="capacity__legend" aria-label="Key">
+          <span v-for="item in mode === 'person' ? legend : freeLegend" :key="item.label" class="capacity__key">
             <span class="capacity__swatch" :style="item.style"></span>{{ item.label }}
           </span>
         </div>
         <div class="capacity__main">
           <CapacityCalendar
-            v-if="view === 'calendar'"
+            v-if="shownView === 'calendar'"
             ref="calendar"
             class="capacity__calendar"
             :mondays="mondays"
@@ -297,12 +357,13 @@ const legend = [
             :zoom="zoom"
             :today="today"
             :ghost="ghost"
+            :free="mode === 'person' ? null : capacityStore.free"
             @extend="extend"
             @edit="(id) => openEditor(id)"
             @edit-occurrence="(target) => (occurrence = target)"
           />
           <CapacityTotals
-            v-else-if="view === 'totals' && personId !== null && inFull"
+            v-else-if="shownView === 'totals' && personId !== null && inFull"
             class="capacity__weeks"
             :person-id="personId"
             :start="loadedRange.start"
@@ -310,7 +371,7 @@ const legend = [
             :tag="tag"
             :me="!!person?.me"
           />
-          <div v-else-if="view === 'totals'" class="capacity__weeks pa-6 text-body-medium text-medium-emphasis">
+          <div v-else-if="shownView === 'totals'" class="capacity__weeks pa-6 text-body-medium text-medium-emphasis">
             {{ person?.user.name_short }} shares how busy they are, not what with, so there are no
             totals by tag.
           </div>
@@ -387,6 +448,10 @@ const legend = [
 .capacity__person {
   max-width: 260px;
   min-width: 180px;
+}
+.capacity__together {
+  max-width: 420px;
+  min-width: 220px;
 }
 .capacity__tag {
   max-width: 200px;

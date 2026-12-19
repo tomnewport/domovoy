@@ -7,6 +7,8 @@ import type {
   CommitmentSummary,
   DayCapacity,
   DayLoad,
+  FreeLoad,
+  FreeMode,
   Milestone,
   MilestoneReview,
   Person,
@@ -165,6 +167,39 @@ export const useCapacityStore = defineStore('capacity', () => {
     return null
   }
 
+  // Shared free time of several people, over the weeks fetched so far.
+  const free = shallowRef<FreeLoad | null>(null)
+  const sameFree = (f: FreeLoad | null, mode: FreeMode, people: number[]) =>
+    !!f && f.mode === mode && f.people.join() === people.join()
+
+  /** Adds `start` to `end` (whole weeks) of shared free time. */
+  async function fetchFree(people: number[], mode: FreeMode, start: string, end: string) {
+    if (!sameFree(free.value, mode, people)) {
+      free.value = { mode, people, days: new Map(), weeks: new Map() }
+    }
+    loadError.value = null
+    loading.value++
+    try {
+      const { data, error } = await client.GET('/api/capacity/v1/free', {
+        params: { query: { start, end, people, mode } },
+        headers: getHeaders()
+      })
+      const current = free.value
+      if (!current || !sameFree(current, mode, people)) return // switched meanwhile
+      if (!data) {
+        loadError.value = apiErrorMessage(error, 'Could not load the free time')
+        return
+      }
+      const days = new Map(current.days)
+      for (const day of data.days) days.set(day.date, day)
+      const weeks = new Map(current.weeks)
+      for (const week of data.weeks) weeks.set(week.start, week)
+      free.value = { ...current, days, weeks }
+    } finally {
+      loading.value--
+    }
+  }
+
   /** The tags in someone's homes (by default, yours). */
   async function fetchTags(userId?: number): Promise<string[]> {
     const { data } = await client.GET('/api/capacity/v1/tags', {
@@ -192,6 +227,8 @@ export const useCapacityStore = defineStore('capacity', () => {
     homes,
     loadHomes,
     fetchTags,
+    free,
+    fetchFree,
     reviews,
     reviewsError,
     loadReviews,

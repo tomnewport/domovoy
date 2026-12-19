@@ -87,6 +87,9 @@ Stand-alone: nothing here touches jobs or holidays. See
   the ones changed one by one that would move, and splits a series with past
   occurrences; `apply` writes the plan, moving occurrence rows rather than
   recreating them.
+- **`free.py`** — shared free time: per slot, each person's normal capacity
+  less their load, combined as the least (overlap) or the sum (union), from
+  `load_for`'s totals only, so no commitment detail goes in.
 - **`totals.py`** — hours by tag and phase per week, month, quarter or year:
   load times the slot's length (from the person's `slot_times`), with tags
   merged by name across the person's homes.

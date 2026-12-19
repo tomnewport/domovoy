@@ -5,6 +5,7 @@ from ninja import Schema
 from pydantic import Field, constr, model_validator
 
 from domovoy.apps.capacity.access import Detail
+from domovoy.apps.capacity.free import Mode
 from domovoy.apps.capacity.models import (
     CommitmentStatus,
     MilestoneAnchor,
@@ -361,3 +362,27 @@ class TotalsSchema(Schema):
     # All work, each commitment once (tag rows can add up to more).
     confirmed: list[float]
     tentative: list[float]
+
+
+class FreeDaySchema(Schema):
+    date: date
+    # In % of a slot. Overlap: the least among the people; union: the sum.
+    normal: SlotValues
+    free: SlotValues  # tentative work counted as busy
+    maybe: SlotValues  # more free if tentative work doesn't happen
+    count: SlotValues  # how many of the people have some free capacity
+
+
+class FreeWeekSchema(Schema):
+    start: date
+    free: float  # in slots: the week's free capacity / 100
+    maybe: float
+
+
+class FreeSchema(Schema):
+    start: date  # a Monday
+    end: date  # a Sunday
+    mode: Mode
+    people: list[int]
+    days: list[FreeDaySchema]  # every day
+    weeks: list[FreeWeekSchema]

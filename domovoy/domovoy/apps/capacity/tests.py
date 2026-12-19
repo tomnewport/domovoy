@@ -1157,6 +1157,79 @@ class TotalsTests(PlannerTestCase):
         self.assertEqual([m["name"] for m in legal], ["Preparation check", "Preparation done"])
 
 
+class FreeTimeTests(PlannerTestCase):
+    """Shared free time (docs/CAPACITY.md, "Shared free time"). By default a
+    weekday is 100% morning and afternoon and 50% evening; weekends 0."""
+
+    def free(self, client, mode, *people, start="2027-03-01", end="2027-03-07"):
+        query = f"start={start}&end={end}&mode={mode}" + "".join(f"&people={p.id}" for p in people)
+        response = client.get(f"/api/capacity/v1/free?{query}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    @staticmethod
+    def day(free, date):
+        [day] = [d for d in free["days"] if d["date"] == date]
+        return {key: tuple(day[key].values()) for key in ("normal", "free", "maybe", "count")}
+
+    def setUp(self):
+        super().setUp()
+        # Alice alone: the trial (100, 100, 50 on weekdays from 1 March).
+        self.create(self.as_alice, self.secret, TRIAL, name="Private trial")
+        # Both of them: a tentative morning on Tuesday 2 March.
+        self.create(
+            self.as_alice,
+            self.flat,
+            [{"name": "Viewing", "start_date": "2027-03-02", "main": phase(1, 50, 0, 0)}],
+            name="Flat viewing",
+            status="tentative",
+        )
+
+    def test_overlap_and_union(self):
+        for client in (self.as_alice, self.as_bob):  # Bob sees Alice's load only
+            with self.subTest(client=client):
+                overlap = self.free(client, "overlap", self.alice, self.bob)
+                self.assertEqual(overlap["people"], [self.alice.id, self.bob.id])
+                # Monday: Alice is at the trial all day; Bob is free.
+                self.assertEqual(
+                    self.day(overlap, "2027-03-01"),
+                    {"normal": (100, 100, 50), "free": (0, 0, 0), "maybe": (0, 0, 0), "count": (1, 1, 1)},
+                )
+                union = self.free(client, "union", self.alice, self.bob)
+                self.assertEqual(
+                    self.day(union, "2027-03-01"),
+                    {"normal": (200, 200, 100), "free": (100, 100, 50), "maybe": (0, 0, 0), "count": (1, 1, 1)},
+                )
+                # Tuesday: the tentative viewing takes half of Bob's morning too.
+                self.assertEqual(self.day(union, "2027-03-02")["free"], (50, 100, 50))
+                self.assertEqual(self.day(union, "2027-03-02")["maybe"], (50, 0, 0))
+                # Weekends: nobody normally works.
+                self.assertEqual(self.day(union, "2027-03-06")["normal"], (0, 0, 0))
+                self.assertEqual(union["weeks"][0]["free"], 12.0)  # 5 x 2.5 slots, less half a morning
+
+    def test_overlap_finds_when_both_are_free(self):
+        overlap = self.free(self.as_alice, "overlap", self.alice, self.bob, start="2027-03-15", end="2027-03-21")
+        # The trial's wrap-up: 75% of each slot on 15 and 16 March.
+        self.assertEqual(self.day(overlap, "2027-03-15")["free"], (25, 25, 0))
+        self.assertEqual(self.day(overlap, "2027-03-17")["free"], (100, 100, 50))
+        self.assertEqual(self.day(overlap, "2027-03-17")["count"], (2, 2, 2))
+
+    def test_nothing_about_commitments(self):
+        response = self.as_bob.get(
+            "/api/capacity/v1/free?start=2027-01-01&end=2027-12-31&mode=union"
+            f"&people={self.alice.id}&people={self.bob.id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        for word in (b"trial", b"Trial", b"Secret", b"commitment", b"Flat viewing"):
+            self.assertNotIn(word, response.content)
+
+    def test_only_people_you_can_see(self):
+        response = self.as_bob.get(
+            f"/api/capacity/v1/free?start=2027-03-01&end=2027-03-07&people={self.carol.id}"
+        )
+        self.assertEqual(response.status_code, 404)
+
+
 class PatternTests(SimpleTestCase):
     def test_once(self):
         self.assertEqual(nominal_dates(date(2027, 1, 1), None), [date(2027, 1, 1)])

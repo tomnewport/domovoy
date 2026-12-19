@@ -800,6 +800,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/capacity/v1/free": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Free
+         * @description Shared free time per day and slot, from `start` to `end` widened to
+         *     whole weeks: when all of `people` are free (`overlap`), or how much free
+         *     time they have between them (`union`). From their load per slot only, so
+         *     it works for anyone you can see and shows nothing of their commitments.
+         */
+        get: operations["domovoy_apps_capacity_api_v1_api_get_free"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2223,6 +2246,55 @@ export interface components {
             /** Tentative */
             tentative: number[];
         };
+        /**
+         * Mode
+         * @enum {string}
+         */
+        Mode: "overlap" | "union";
+        /** FreeDaySchema */
+        FreeDaySchema: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            normal: components["schemas"]["SlotValues"];
+            free: components["schemas"]["SlotValues"];
+            maybe: components["schemas"]["SlotValues"];
+            count: components["schemas"]["SlotValues"];
+        };
+        /** FreeSchema */
+        FreeSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            mode: components["schemas"]["Mode"];
+            /** People */
+            people: number[];
+            /** Days */
+            days: components["schemas"]["FreeDaySchema"][];
+            /** Weeks */
+            weeks: components["schemas"]["FreeWeekSchema"][];
+        };
+        /** FreeWeekSchema */
+        FreeWeekSchema: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Free */
+            free: number;
+            /** Maybe */
+            maybe: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -3393,6 +3465,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+        };
+    };
+    domovoy_apps_capacity_api_v1_api_get_free: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                people: number[];
+                mode?: "overlap" | "union";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeSchema"];
                 };
             };
         };
