@@ -43,6 +43,7 @@ The API layer lives in `src/services/domovoy/`:
 | --- | --- |
 | `session.ts` | Current session/user; `setSessionId`, `reloadSession`, `clearSession`. Persists the key to `localStorage`. |
 | `homes.ts` | The user's homes and memberships. |
+| `user-settings.ts` | Your capacity settings (timezone, slot times, normal capacity); `load`, `ensureLoaded`, `save`. |
 | `regular-job.ts` | Job definitions, instances, claim/snooze actions. |
 | `hashcash-config.ts` | Caches the server's hashcash config for the PoW solver. |
 | `manager.ts` | Shared loading/error helper (`useLoadingState`). |
@@ -71,7 +72,7 @@ History-mode routes. Most carry a `meta.bottomNav` index for the bottom menu.
 | `/homes/:homeId` | `HomeDetailView` | A home's stats, activity and settings (tabs; `?tab=activity` / `?tab=settings`) |
 | `/homes/:homeId/jobs` | `HomeJobsView` | Jobs in a home |
 | `/homes/:homeId/jobs/:jobId` | `HomeJobsView` | A single job |
-| `/profile` | `ProfileView` | Your own progress, activity and holidays (tabs; `?tab=activity` / `?tab=holidays`) |
+| `/profile` | `ProfileView` | Your own progress, activity, holidays and settings (tabs; `?tab=activity` / `?tab=holidays` / `?tab=settings`) |
 | `/join/:token` | `JoinHomeView` | Join a home with an invite link. Opened logged out, the invite is remembered (`utils/pendingInvite.ts`) and an email-link login returns to it |
 | `/register` | `RegisterView` | Sign up |
 | `/auth_link/:emailB64/:emailCode` | `AuthLinkLogin` | Magic-link landing page |
@@ -115,7 +116,8 @@ Grouped by domain:
 - **`profile/`** — your own contribution: `ProgressTiles`, `HomeContributions`
   (your share of each home's points), `TopJobs`, and the holiday planner
   (`HolidayPlanner`, `HolidayCalendar`, `HolidayForm`, with the data logic in
-  `holidays.ts`).
+  `holidays.ts`). `CapacitySettings` sets your timezone, when your morning,
+  afternoon and evening are, and your normal week.
 - **`charts/`** — `PointsRaceChart` (several members on one pair of axes, with
   legend, crosshair tooltip and table view) and `Sparkline`. Member colours come
   from `utils/memberColors.ts`: a fixed categorical palette, assigned by user id

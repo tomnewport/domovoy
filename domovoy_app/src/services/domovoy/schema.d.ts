@@ -57,6 +57,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description Your capacity settings.
+         */
+        get: operations["domovoy_apps_dmv_user_api_v1_api_get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Settings
+         * @description Change any of your capacity settings.
+         */
+        patch: operations["domovoy_apps_dmv_user_api_v1_api_update_settings"];
+        trace?: never;
+    };
     "/api/users/v1/hashcash": {
         parameters: {
             query?: never;
@@ -604,6 +628,80 @@ export interface components {
              * @example A good password is easy to remember
              */
             password: string;
+        };
+        /**
+         * DayCapacity
+         * @description How much of each part of a day is normally available, in %.
+         */
+        DayCapacity: {
+            /** Morning */
+            morning: number;
+            /** Afternoon */
+            afternoon: number;
+            /** Evening */
+            evening: number;
+        };
+        /** SlotTime */
+        SlotTime: {
+            /**
+             * Start
+             * Format: time
+             */
+            start: string;
+            /**
+             * End
+             * Format: time
+             */
+            end: string;
+        };
+        /**
+         * SlotTimes
+         * @description When each part of the day is, in the person's own timezone. In order,
+         *     not overlapping, within one day.
+         */
+        SlotTimes: {
+            /**
+             * @default {
+             *       "start": "08:00:00",
+             *       "end": "13:00:00"
+             *     }
+             */
+            morning: components["schemas"]["SlotTime"];
+            /**
+             * @default {
+             *       "start": "13:00:00",
+             *       "end": "18:00:00"
+             *     }
+             */
+            afternoon: components["schemas"]["SlotTime"];
+            /**
+             * @default {
+             *       "start": "18:00:00",
+             *       "end": "23:00:00"
+             *     }
+             */
+            evening: components["schemas"]["SlotTime"];
+        };
+        /**
+         * UserSettingsSchema
+         * @description For the capacity planner: your timezone (an IANA name), when your
+         *     morning, afternoon and evening are in it, and how much of each you
+         *     normally have available, in %, Monday first.
+         */
+        UserSettingsSchema: {
+            /** Timezone */
+            timezone: string;
+            slot_times: components["schemas"]["SlotTimes"];
+            /** Normal Capacity */
+            normal_capacity: components["schemas"]["DayCapacity"][];
+        };
+        /** UpdateUserSettingsRequest */
+        UpdateUserSettingsRequest: {
+            /** Timezone */
+            timezone?: string | null;
+            slot_times?: components["schemas"]["SlotTimes"] | null;
+            /** Normal Capacity */
+            normal_capacity?: components["schemas"]["DayCapacity"][] | null;
         };
         /** HashcashConfig */
         HashcashConfig: {
@@ -1347,6 +1445,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    domovoy_apps_dmv_user_api_v1_api_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsSchema"];
+                };
+            };
+        };
+    };
+    domovoy_apps_dmv_user_api_v1_api_update_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsSchema"];
+                };
             };
         };
     };

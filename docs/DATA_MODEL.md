@@ -34,6 +34,9 @@ Extends Django's `AbstractUser` (so it inherits `username`, `password`, `email`,
 | `email_verified` | bool | Set true once an email link is verified |
 | `email_link_hash` | char(256), nullable | Hashed one-time login code |
 | `email_link_sent` | datetime, nullable | When the last link was issued (drives expiry + backoff) |
+| `timezone` | char(64), default `Europe/London` | IANA name. The capacity planner's slots are in it. |
+| `slot_times` | JSON | When the person's morning, afternoon and evening are: `{morning: {start, end}, …}`. Default 08:00–13:00, 13:00–18:00, 18:00–23:00. Validated by `day_slots.SlotTimes` (in order, not overlapping). |
+| `normal_capacity` | JSON | Seven days, Monday first, each `{morning, afternoon, evening}` in %: how much of each part of the day is normally available. Default weekdays 100/100/50, weekends 0. |
 
 Key methods: `send_email_code()` (issue + email a magic link, 1-min backoff),
 `verify_email_code(code)` (validate, 30-min expiry, marks `email_verified`).

@@ -1,8 +1,10 @@
 from datetime import datetime
-from typing import Union, Literal, Annotated
+from typing import Optional, Union, Literal, Annotated
 
 from ninja import Schema
-from pydantic import constr, EmailStr, Field
+from pydantic import AfterValidator, constr, EmailStr, Field
+
+from domovoy.apps.dmv_user.day_slots import DayCapacity, SlotTimes, valid_timezone
 
 
 class UserRegistrationRequest(Schema):
@@ -48,3 +50,22 @@ class UserSchema(Schema):
 
 class ActiveSessionResponse(UserSchema):
     session_expires: datetime
+
+
+TimezoneName = Annotated[str, AfterValidator(valid_timezone)]
+
+
+class UserSettingsSchema(Schema):
+    """For the capacity planner: your timezone (an IANA name), when your
+    morning, afternoon and evening are in it, and how much of each you
+    normally have available, in %, Monday first."""
+
+    timezone: TimezoneName
+    slot_times: SlotTimes
+    normal_capacity: list[DayCapacity] = Field(min_length=7, max_length=7)
+
+
+class UpdateUserSettingsRequest(Schema):
+    timezone: Optional[TimezoneName] = None
+    slot_times: Optional[SlotTimes] = None
+    normal_capacity: Optional[list[DayCapacity]] = Field(None, min_length=7, max_length=7)

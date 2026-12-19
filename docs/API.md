@@ -84,6 +84,15 @@ Body — `UserRegistrationRequest`: `name_short`, `name_full`, `email`,
 > The "email already in use" branch currently returns a malformed response
 > instead of a 400 — see issue #13.
 
+### `GET /settings` — your capacity settings
+Session key. `200` → `UserSettingsSchema`: `timezone` (IANA name), `slot_times`
+(`{morning, afternoon, evening}`, each `{start, end}`), `normal_capacity` (seven
+days, Monday first, each `{morning, afternoon, evening}` in %).
+
+### `PATCH /settings` — change them
+Session key. Body — any of the three. `422` for an unknown timezone, slots that
+are out of order or overlap, or a week that isn't seven days of 0–100%.
+
 ### `GET /hashcash` — proof-of-work config
 **Auth:** none. `200` → `HashcashConfig` (`version`, `nonces`, `difficulty`,
 `time`). The client uses this to solve the `X-Hashcash` header.

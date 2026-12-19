@@ -194,3 +194,87 @@ class SessionApiTests(TestCase):
         api = ApiClient(self.alice)
         User.objects.filter(pk=self.alice.pk).update(email_verified=False)
         self.assertEqual(api.get(self.URL).status_code, 401)
+
+
+class SettingsTests(TestCase):
+    """Your timezone, slot times and normal capacity, for the capacity planner."""
+
+    URL = "/api/users/v1/settings"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice = make_user("alice")
+
+    def setUp(self):
+        self.api = ApiClient(self.alice)
+
+    def test_defaults(self):
+        settings = self.api.get(self.URL).json()
+        self.assertEqual(settings["timezone"], "Europe/London")
+        self.assertEqual(
+            settings["slot_times"],
+            {
+                "morning": {"start": "08:00:00", "end": "13:00:00"},
+                "afternoon": {"start": "13:00:00", "end": "18:00:00"},
+                "evening": {"start": "18:00:00", "end": "23:00:00"},
+            },
+        )
+        week = settings["normal_capacity"]
+        self.assertEqual(len(week), 7)
+        self.assertEqual(week[0], {"morning": 100, "afternoon": 100, "evening": 50})
+        self.assertEqual(week[6], {"morning": 0, "afternoon": 0, "evening": 0})
+
+    def test_change_each_setting(self):
+        week = [{"morning": 50, "afternoon": 50, "evening": 0}] * 7
+        response = self.api.patch_json(
+            self.URL,
+            {
+                "timezone": "America/New_York",
+                "slot_times": {
+                    "morning": {"start": "07:00", "end": "12:00"},
+                    "afternoon": {"start": "12:30", "end": "17:30"},
+                    "evening": {"start": "19:00", "end": "22:00"},
+                },
+                "normal_capacity": week,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.timezone, "America/New_York")
+        self.assertEqual(self.alice.slot_times["afternoon"], {"start": "12:30:00", "end": "17:30:00"})
+        self.assertEqual(self.alice.normal_capacity, week)
+        # Only what's sent changes.
+        self.api.patch_json(self.URL, {"timezone": "Europe/Paris"})
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.timezone, self.alice.normal_capacity), ("Europe/Paris", week))
+
+    def test_invalid_settings_are_rejected(self):
+        bad = {
+            "unknown timezone": {"timezone": "Mars/Olympus"},
+            "ends before it starts": {
+                "slot_times": {
+                    "morning": {"start": "12:00", "end": "08:00"},
+                    "afternoon": {"start": "13:00", "end": "18:00"},
+                    "evening": {"start": "18:00", "end": "23:00"},
+                }
+            },
+            "overlapping": {
+                "slot_times": {
+                    "morning": {"start": "08:00", "end": "14:00"},
+                    "afternoon": {"start": "13:00", "end": "18:00"},
+                    "evening": {"start": "18:00", "end": "23:00"},
+                }
+            },
+            "six days": {"normal_capacity": [{"morning": 1, "afternoon": 1, "evening": 1}] * 6},
+            "over 100%": {"normal_capacity": [{"morning": 101, "afternoon": 1, "evening": 1}] * 7},
+        }
+        codes = {name: self.api.patch_json(self.URL, body).status_code for name, body in bad.items()}
+        self.assertEqual(codes, dict.fromkeys(bad, 422))
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.timezone, "Europe/London")
+
+    def test_slot_hours(self):
+        from domovoy.apps.dmv_user.day_slots import Slot, SlotTimes
+
+        times = SlotTimes.model_validate(self.alice.slot_times)
+        self.assertEqual([times.hours(s) for s in Slot], [5, 5, 5])

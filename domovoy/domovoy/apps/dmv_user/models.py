@@ -8,6 +8,7 @@ from django.db import models
 from django.utils import timezone
 from django.conf import settings
 
+from domovoy.apps.dmv_user.day_slots import default_normal_capacity, default_slot_times
 from domovoy.utils.email import send_formatted_email
 
 EMAIL_LINK_EXPIRY = timedelta(minutes=30)
@@ -22,6 +23,13 @@ class DmvUser(AbstractUser):
 
     email_link_hash = models.CharField(max_length=256, blank=True, null=True)
     email_link_sent = models.DateTimeField(blank=True, null=True)
+
+    # For the capacity planner (day_slots.py): the person's own timezone, when
+    # their morning, afternoon and evening are in it, and how much of each
+    # they normally have available, Monday first.
+    timezone = models.CharField(max_length=64, default="Europe/London")
+    slot_times = models.JSONField(default=default_slot_times)
+    normal_capacity = models.JSONField(default=default_normal_capacity)
 
     REQUIRED_FIELDS = []
 
