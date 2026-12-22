@@ -4,6 +4,11 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 
 
+def local_date(moment: datetime, timezone_str: str = "Europe/London") -> date:
+    """The day `moment` falls on in `timezone_str` (the same as due dates)."""
+    return moment.astimezone(ZoneInfo(timezone_str)).date()
+
+
 def start_of_day(input_date: date, timezone_str: str = "Europe/London") -> datetime:
     """00:00 on `input_date` in `timezone_str`, as a UTC datetime."""
     start = datetime.combine(input_date, time(0, 0), tzinfo=ZoneInfo(timezone_str))

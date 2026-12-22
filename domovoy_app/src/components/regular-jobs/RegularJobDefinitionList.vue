@@ -1,21 +1,50 @@
 <script setup lang="ts">
 import type { components } from '@/services/domovoy/schema.d.ts'
+import type { JobPace } from '@/services/domovoy/stats'
+import { summarisePace } from '@/utils/pace'
+
+// The home's regular jobs, each with how well it keeps to its schedule.
 const props = defineProps<{
   jobs: components['schemas']['RegularJobDefinitionSchema'][]
+  paces?: Map<number, JobPace> | null
   onChange: () => Promise<void>
 }>()
+
+function pace(job: components['schemas']['RegularJobDefinitionSchema']) {
+  const found = props.paces?.get(job.id as number)
+  return found ? summarisePace(found) : null
+}
 </script>
 <template>
-  <v-list lines="one" class="pa-0">
+  <v-list lines="two" class="pa-0">
     <v-list-item
       :to="`/homes/${job.home}/jobs/${job.id}`"
       v-for="job of props.jobs"
       :key="job.id || -1"
     >
-      <v-list-item-title class="d-flex">
-        <span>{{ job.name }}</span
-        ><v-spacer
-      /></v-list-item-title>
+      <v-list-item-title>{{ job.name }}</v-list-item-title>
+      <v-list-item-subtitle>
+        <template v-if="pace(job)">
+          <v-icon
+            :icon="pace(job)!.icon"
+            :color="pace(job)!.color"
+            size="14"
+            class="pace__icon"
+            aria-hidden="true"
+          />
+          <span class="text-high-emphasis">{{ pace(job)!.text }}</span> ·
+          {{ pace(job)!.detail }}
+        </template>
+        <template v-else-if="props.paces">
+          {{ job.rules.rules.length ? 'Not done yet' : 'No schedule' }}
+        </template>
+      </v-list-item-subtitle>
     </v-list-item>
   </v-list>
 </template>
+<style scoped>
+.pace__icon {
+  vertical-align: -2px;
+  margin-right: 2px;
+}
+</style>

@@ -2,14 +2,15 @@ from typing import Optional, Union, Literal
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, Min, OuterRef, Q
 from django.http import HttpRequest
 from ninja import Query, Router
 from datetime import date, datetime, timedelta
 from django.utils import timezone
 
-from domovoy.apps.regular_job.rules import SnoozeOption
-from domovoy.apps.regular_job.utils import before_midnight, start_of_day
+from domovoy.apps.regular_job.cycle import PACE_DAYS, pace
+from domovoy.apps.regular_job.rules import Ruleset, SnoozeOption
+from domovoy.apps.regular_job.utils import before_midnight, local_date, start_of_day
 from domovoy.security.session_key import SessionHeader
 from ninja.errors import HttpError
 from domovoy.apps.regular_job.api.v1.schemas import (
@@ -17,6 +18,7 @@ from domovoy.apps.regular_job.api.v1.schemas import (
     CreateRegularJobDefinitionRequest,
     CreateRegularJobInstanceRequest, RegularJobDefinitionEditSchema, RegularJobInstanceSchema, ClaimResponse,
     JobCompletionSchema,
+    JobPaceSchema,
     OneOffJobRequest,
 )
 from domovoy.apps.dmv_home.access import membership_in, require_edit
@@ -370,6 +372,54 @@ def list_completions(
         )
         for completion in completions.order_by("-completed_at", "-id")[:limit]
     ]
+
+
+@regular_jobs_v1_router.get("/pace", response={200: list[JobPaceSchema]})
+def job_pace(request: HttpRequest, home_id: int):
+    """How often each of a home's active regular jobs was done over the last
+    year (or four of its cycles, if longer; or since it was first done),
+    against how often its rules scheduled it. The schedule is simulated over
+    the same period, so a seasonal job is only expected in season. `ratio` is
+    scheduled / done: 1 on schedule, 2 done half as often, 0.5 twice as often,
+    null if not done at all. Jobs without rules, or never done, are left out.
+    """
+    try:
+        home = request.user.home_set.get(id=home_id)
+    except Home.DoesNotExist:
+        raise HttpError(404, "Home not found")
+    jobs = {
+        job.id: job
+        for job in RegularJobDefinition.objects.filter(home=home, kind=JobKind.REGULAR, active=True)
+    }
+    now = timezone.now()
+    today = local_date(now)
+    first_done = dict(
+        RegularJobInstance.objects.filter(job_id__in=jobs)
+        .values("job_id")
+        .annotate(first=Min("completed_at"))
+        .values_list("job_id", "first")
+    )
+    # Each job's period: back a year (or four cycles), or to when it was first done.
+    since = {
+        job_id: max(
+            today - timedelta(days=max(PACE_DAYS, round(4 * (job.cycle_days or 0)))),
+            local_date(first_done[job_id]),
+        )
+        for job_id, job in jobs.items()
+        if job_id in first_done
+    }
+    done: dict[int, list[date]] = {job_id: [] for job_id in since}
+    earliest = min(since.values(), default=today)
+    for job_id, completed_at in RegularJobInstance.objects.filter(
+        job_id__in=since, completed_at__gte=start_of_day(earliest)
+    ).values_list("job_id", "completed_at"):
+        done[job_id].append(local_date(completed_at))
+    paces = []
+    for job_id, start in since.items():
+        result = pace(Ruleset.model_validate(jobs[job_id].rules or {}), done[job_id], start, today)
+        if result:
+            paces.append(JobPaceSchema(job_id=job_id, **result))
+    return paces
 
 
 @regular_jobs_v1_router.get("/upkeep", response={200: HomeUpkeep})

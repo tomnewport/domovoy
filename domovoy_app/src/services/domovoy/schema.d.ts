@@ -521,6 +521,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/regular_jobs/v1/pace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Pace
+         * @description How often each of a home's active regular jobs was done over the last
+         *     year (or four of its cycles, if longer; or since it was first done),
+         *     against how often its rules scheduled it. The schedule is simulated over
+         *     the same period, so a seasonal job is only expected in season. `ratio` is
+         *     scheduled / done: 1 on schedule, 2 done half as often, 0.5 twice as often,
+         *     null if not done at all. Jobs without rules, or never done, are left out.
+         */
+        get: operations["domovoy_apps_regular_job_api_v1_api_job_pace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/regular_jobs/v1/upkeep": {
         parameters: {
             query?: never;
@@ -1578,6 +1603,26 @@ export interface components {
             due_at: string | null;
             /** On Time */
             on_time: boolean | null;
+        };
+        /**
+         * JobPaceSchema
+         * @description How often a job was done, against how often its rules intended, over
+         *     the same period (see cycle.pace).
+         */
+        JobPaceSchema: {
+            /** Job Id */
+            job_id: number;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Intended */
+            intended: number;
+            /** Done */
+            done: number;
+            /** Ratio */
+            ratio: number | null;
         };
         /** HomeUpkeep */
         HomeUpkeep: {
@@ -3103,6 +3148,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobCompletionSchema"][];
+                };
+            };
+        };
+    };
+    domovoy_apps_regular_job_api_v1_api_job_pace: {
+        parameters: {
+            query: {
+                home_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPaceSchema"][];
                 };
             };
         };

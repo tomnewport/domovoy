@@ -97,8 +97,10 @@ Grouped by domain:
   to the jobs). Also
   `UpkeepMeter` (the upkeep bar, split into each person's points in their
   member colour, with a legend; `upkeepSegments` in `utils/upkeep.ts`),
-  `CreateHome`, and `HomeJobList` (the home's regular jobs, then deactivated
-  jobs of both kinds with Reactivate).
+  `CreateHome`, and `HomeJobList` (the home's regular jobs, each with how
+  well it keeps to its schedule, "25% of schedule · done 13 of 52 times in
+  the past year", from `GET /pace` via `utils/pace.ts`, least kept up first
+  by default; then deactivated jobs of both kinds with Reactivate).
 - **`activity/`** — `ActivityFeed`: completed jobs, newest first, for one
   person (Profile) or one home (with a chip per member to narrow it).
 - **`regular-jobs/`** — the largest group: `TodoList`, with search pinned

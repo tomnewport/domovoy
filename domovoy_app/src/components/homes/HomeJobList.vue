@@ -10,6 +10,7 @@ import JobEditor from '@/components/regular-jobs/JobEditor.vue'
 import { isOneOff, ONE_OFF_ICON } from '@/components/regular-jobs/utils'
 import { useRegularJobStore } from '@/stores/regular-job'
 import { toast } from 'vue-sonner'
+import { fetchPace, type JobPace } from '@/services/domovoy/stats'
 
 const homesStore = useHomesStore()
 const regularJobStore = useRegularJobStore()
@@ -37,17 +38,44 @@ const matchedDefinitions = ref<components['schemas']['RegularJobDefinitionSchema
 const searchTerm = ref<string>('')
 const loadingJobs = ref<boolean>(true)
 
+const SORT_LEAST_KEPT_UP = 'Least kept up first'
+const SORT_MOST_KEPT_UP = 'Most kept up first'
 const SORT_LOW_HIGH = 'Lowest value'
 const SORT_HIGH_LOW = 'Highest value'
 const SORT_NAME_AZ = 'Name (A-Z)'
 const SORT_NAME_ZA = 'Name (Z-A)'
 
-const sortOptions = [SORT_LOW_HIGH, SORT_HIGH_LOW, SORT_NAME_AZ, SORT_NAME_ZA]
+const sortOptions = [
+  SORT_LEAST_KEPT_UP,
+  SORT_MOST_KEPT_UP,
+  SORT_LOW_HIGH,
+  SORT_HIGH_LOW,
+  SORT_NAME_AZ,
+  SORT_NAME_ZA
+]
 
-const sortType = ref<(typeof sortOptions)[number]>(SORT_NAME_AZ)
+const sortType = ref<(typeof sortOptions)[number]>(SORT_LEAST_KEPT_UP)
+
+// How often each job was done against its schedule (see utils/pace.ts).
+const paces = ref<Map<number, JobPace> | null>(null)
+// Done as a share of scheduled; jobs without a figure sort after the rest.
+const keptUp = (id: number | null | undefined) => {
+  const pace = id ? paces.value?.get(id) : undefined
+  return pace && pace.intended ? pace.done / pace.intended : null
+}
 
 async function reload() {
   homesStore.ensureLoaded()
+  const homeId = parseInt(
+    typeof route.params.homeId === 'string' ? route.params.homeId : route.params.homeId[0]
+  )
+  // Pace is extra: the list shows without it if it can't be had.
+  fetchPace(homeId)
+    .then((list) => {
+      paces.value = new Map(list.map((p) => [p.job_id, p]))
+      applySortSearch()
+    })
+    .catch(() => (paces.value = null))
   const defResult = await client.GET('/api/regular_jobs/v1/definitions', {
     headers: getHeaders(),
     params: {
@@ -76,6 +104,15 @@ function applySortSearch() {
     a: components['schemas']['RegularJobDefinitionSchema'],
     b: components['schemas']['RegularJobDefinitionSchema']
   ) => {
+    if (sortType.value === SORT_LEAST_KEPT_UP || sortType.value === SORT_MOST_KEPT_UP) {
+      const x = keptUp(a.id)
+      const y = keptUp(b.id)
+      if (x !== y) {
+        if (x === null) return 1
+        if (y === null) return -1
+        return sortType.value === SORT_LEAST_KEPT_UP ? x - y : y - x
+      }
+    }
     if (sortType.value === SORT_LOW_HIGH && a.value_default != b.value_default)
       return a.value_default > b.value_default ? 1 : -1
     if (sortType.value === SORT_HIGH_LOW && a.value_default != b.value_default)
@@ -128,7 +165,12 @@ watch([searchTerm, sortType], applySortSearch)
     >
       {{ searchTerm ? 'No jobs match your search.' : 'No jobs yet. Add one with the + button.' }}
     </div>
-    <RegularJobDefinitionList v-else :jobs="matchedDefinitions" :onChange="reload" />
+    <RegularJobDefinitionList
+      v-else
+      :jobs="matchedDefinitions"
+      :paces="paces"
+      :onChange="reload"
+    />
 
     <template v-if="deactivated.length">
       <div class="text-title-small mt-6">Deactivated</div>

@@ -76,6 +76,19 @@ class RegularJobDefinitionSchema(ModelSchema):
         ]
 
 
+class JobPaceSchema(Schema):
+    """How often a job was done, against how often its rules intended, over
+    the same period (see cycle.pace)."""
+
+    job_id: int
+    since: date  # the period's start: a year ago, or when it was first done
+    intended: int  # times the rules scheduled it (in season only)
+    done: int  # times it was done
+    # intended / done: 1 on schedule, 2 done half as often as intended, 0.5
+    # twice as often. Null if it wasn't done at all in the period.
+    ratio: Optional[float]
+
+
 class ClaimResponse(Schema):
     value: int
     statistics: HomeStatistics

@@ -14,6 +14,12 @@ from django.utils import timezone
 
 from domovoy.apps.regular_job.rules import Ruleset
 
+def next_scheduled(rules: Ruleset, day: date) -> Optional[date]:
+    """The first date after `day` that the rules allow. (A calendar-only
+    rule, "every Monday", matches the day itself again, so that's skipped.)"""
+    return next((d for d in rules.find(day) if d > day), None)
+
+
 # Four years: enough gaps for a yearly job, and to see a seasonal job's breaks.
 SIMULATED_DAYS = 4 * 364
 # A gap this many times the median or more is a break between seasons (a
@@ -31,16 +37,11 @@ def scheduled_dates(rules: Ruleset, start: Optional[date] = None, days: int = SI
     start = start or timezone.now().date()
     end = start + timedelta(days=days)
 
-    def after(day: date) -> Optional[date]:
-        # The next date the rules allow after `day`. A calendar-only rule
-        # ("every Monday") matches the day itself again, so skip that.
-        return next((d for d in rules.find(day) if d > day), None)
-
     dates = []
-    occurrence = after(start)
+    occurrence = next_scheduled(rules, start)
     while occurrence is not None and occurrence <= end:
         dates.append(occurrence)
-        occurrence = after(occurrence)
+        occurrence = next_scheduled(rules, occurrence)
     return dates
 
 
@@ -54,3 +55,32 @@ def cycle_days(rules: Ruleset, start: Optional[date] = None) -> Optional[float]:
     usual = median(gaps)
     in_season = [gap for gap in gaps if gap < OFF_SEASON * usual]
     return sum(in_season) / len(in_season)
+
+
+# How far back pace looks: a year (or four of the job's cycles, if longer), so
+# every season of a seasonal job counts.
+PACE_DAYS = 365
+
+
+def pace(rules: Ruleset, done: list[date], since: date, until: date) -> Optional[dict]:
+    """How often a job was done after `since` up to `until`, against how often
+    its rules intended. `done`: the days it was done. (For a job first done
+    within the period, pass that day as `since`: the count starts from it.)
+
+    The intended count simulates the rules over the period, each time done on
+    its due date, so a seasonal job is only expected in season. `ratio` is
+    intended / done: 1 on schedule, 2 when it's done half as often as
+    intended (its gaps typically twice as long), 0.5 twice as often; null if
+    it wasn't done at all. None without rules or anything to go on."""
+    if not rules.rules or since >= until:
+        return None
+    intended = len(scheduled_dates(rules, since, (until - since).days))
+    times = sum(1 for day in done if since < day <= until)
+    if not intended and not times:
+        return None
+    return {
+        "since": since,
+        "intended": intended,
+        "done": times,
+        "ratio": intended / times if times else None,
+    }
