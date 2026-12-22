@@ -68,3 +68,16 @@ export async function fetchUpkeep(homeId: number, days = 56): Promise<HomeUpkeep
   if (!data) throw new Error('Could not load upkeep')
   return data
 }
+
+export type JobPace = components['schemas']['JobPaceSchema']
+
+// How often each of a home's regular jobs was done over the last year (or
+// since it was first done), against how often its rules scheduled it.
+export async function fetchPace(homeId: number): Promise<JobPace[]> {
+  const { data } = await client.GET('/api/regular_jobs/v1/pace', {
+    headers: getHeaders(),
+    params: { query: { home_id: homeId } }
+  })
+  if (!data) throw new Error('Could not load how jobs are keeping up')
+  return data
+}

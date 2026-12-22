@@ -1356,3 +1356,86 @@ class DeactivationTests(TestCase):
         stranger = make_user("stranger")
         response = ApiClient(stranger).post(f"{self.API}/definitions/{self.job.id}/deactivate")
         self.assertEqual(response.status_code, 404)
+
+
+class PaceTests(TestCase):
+    """How often a job was done, against how often its rules intended."""
+
+    def pace(self, rules, done, since, until):
+        from domovoy.apps.regular_job.cycle import pace
+
+        return pace(Ruleset(rules=rules), done, since, until)
+
+    @staticmethod
+    def every(days, start, until):
+        out, day = [], start
+        while day <= until:
+            out.append(day)
+            day += timedelta(days=days)
+        return out
+
+    def test_against_the_schedule(self):
+        since, until = date(2025, 1, 6), date(2026, 1, 5)  # 52 weeks
+        weekly = [RuleDelay(weeks=1)]
+        on_time = self.pace(weekly, self.every(7, since, until), since, until)
+        self.assertEqual((on_time["intended"], on_time["done"], on_time["ratio"]), (52, 52, 1))
+        fortnightly = self.pace(weekly, self.every(14, since, until), since, until)
+        self.assertEqual((fortnightly["done"], fortnightly["ratio"]), (26, 2))
+        # Every 2 days, done daily: twice as often.
+        daily = self.pace([RuleDelay(days=2)], self.every(1, since, until), since, until)
+        self.assertAlmostEqual(daily["ratio"], 0.5, places=2)
+
+    def test_seasons_dont_count_against_it(self):
+        summer = [RuleDelay(weeks=1), RuleCalendar(query=CalendarQuery.MONTH_NAME, match=["June", "July", "August"])]
+        since, until = date(2025, 1, 1), date(2025, 12, 31)
+        weekly = self.every(7, date(2025, 6, 1), date(2025, 8, 31))
+        result = self.pace(summer, weekly, since, until)
+        # Only expected in summer: 14 Sundays from 1 June to 31 August.
+        self.assertEqual((result["intended"], result["done"], result["ratio"]), (14, 14, 1))
+        fortnightly = self.pace(summer, self.every(14, date(2025, 6, 1), date(2025, 8, 31)), since, until)
+        self.assertEqual(fortnightly["ratio"], 2)
+
+    def test_not_done_at_all(self):
+        since, until = date(2025, 1, 6), date(2026, 1, 5)
+        result = self.pace([RuleDelay(weeks=1)], [], since, until)
+        self.assertEqual((result["intended"], result["done"], result["ratio"]), (52, 0, None))
+
+    def test_needs_rules(self):
+        since, until = date(2025, 1, 6), date(2026, 1, 5)
+        self.assertIsNone(self.pace([], self.every(7, since, until), since, until))
+
+    def test_api(self):
+        alice = make_user("alice")
+        home = Home.objects.create(name="Flat")
+        Membership.objects.create(user=alice, home=home)
+        weekly = Ruleset(rules=[RuleDelay(weeks=1)]).model_dump(mode="json")
+
+        def job(name, rules=weekly):
+            return RegularJobDefinition.objects.create(
+                home=home, name=name, value_min=1, value_max=1, value_default=1, rules=rules
+            )
+
+        def done(job, days_ago):
+            RegularJobInstance.objects.create(
+                job=job, value=1, completed_by=alice, completed_at=timezone.now() - timedelta(days=days_ago)
+            )
+
+        new = job("Bins")  # new: first done 8 weeks ago, fortnightly since
+        for weeks_ago in (8, 6, 4, 2, 0):
+            done(new, 7 * weeks_ago)
+        forgotten = job("Gutters")  # done long ago, not in the last year
+        done(forgotten, 500)
+        job("Never")  # never done: left out
+        job("Shelf", rules={})  # no rules: left out
+
+        response = ApiClient(alice).get(f"/api/regular_jobs/v1/pace?home_id={home.id}")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        paces = {p["job_id"]: p for p in response.json()}
+        self.assertEqual(set(paces), {new.id, forgotten.id})
+        self.assertEqual((paces[new.id]["intended"], paces[new.id]["done"], paces[new.id]["ratio"]), (8, 4, 2))
+        self.assertEqual((paces[forgotten.id]["done"], paces[forgotten.id]["ratio"]), (0, None))
+        self.assertGreaterEqual(paces[forgotten.id]["intended"], 52)
+        stranger = make_user("stranger")
+        self.assertEqual(
+            ApiClient(stranger).get(f"/api/regular_jobs/v1/pace?home_id={home.id}").status_code, 404
+        )
