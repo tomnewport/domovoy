@@ -3,7 +3,8 @@ import { ref, watch, onMounted, computed } from 'vue'
 import { client, getHeaders } from '@/services/domovoy'
 import type { components } from '@/services/domovoy/schema.d.ts'
 import { useHomesStore } from '@/stores/homes'
-import { format, isThisYear } from 'date-fns'
+import { differenceInCalendarDays, format, isThisYear } from 'date-fns'
+import DoneCounts from './DoneCounts.vue'
 type RegularJobInstanceSchema = components['schemas']['RegularJobInstanceSchema']
 const { jobId } = defineProps<{ jobId: number }>()
 const instances = ref<undefined | RegularJobInstanceSchema[]>(undefined)
@@ -64,7 +65,14 @@ const summary = computed(() => {
       ).length / dated.length
     : null
 
+  // Times done in the last 30, 90 and 365 days: whole days, today included,
+  // as the home's job list counts them.
+  const now = new Date()
+  const within = (days: number) =>
+    times.filter((t) => differenceInCalendarDays(now, t) < days).length
+
   return {
+    counts: { month: within(30), quarter: within(90), year: within(365), all: times.length },
     frequencyDays,
     byUser: Object.entries(byUser)
       .map(([user, count]) => ({ user, count }))
@@ -122,6 +130,7 @@ function completedLabel(value: string | null | undefined) {
       </template>
     </v-data-table>
   </v-row>
+  <DoneCounts v-bind="summary.counts" class="px-4 pt-4 text-center" />
   <v-row class="px-8 py-6">
     <v-col cols="6">
       <v-row class="justify-center"> Done every </v-row>

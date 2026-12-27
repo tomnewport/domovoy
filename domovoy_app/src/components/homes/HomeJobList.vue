@@ -61,7 +61,7 @@ const paces = ref<Map<number, JobPace> | null>(null)
 // Done as a share of scheduled; jobs without a figure sort after the rest.
 const keptUp = (id: number | null | undefined) => {
   const pace = id ? paces.value?.get(id) : undefined
-  return pace && pace.intended ? pace.done / pace.intended : null
+  return pace && pace.intended && pace.done != null ? pace.done / pace.intended : null
 }
 
 async function reload() {

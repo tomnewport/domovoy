@@ -1425,14 +1425,29 @@ class PaceTests(TestCase):
             done(new, 7 * weeks_ago)
         forgotten = job("Gutters")  # done long ago, not in the last year
         done(forgotten, 500)
-        job("Never")  # never done: left out
-        job("Shelf", rules={})  # no rules: left out
+        steady = job("Steady")  # done every week for over a year
+        for days_ago in range(0, 400, 7):
+            done(steady, days_ago)
+        never = job("Never")  # never done
+        shelf = job("Shelf", rules={})  # no rules: counts, but no schedule to keep to
+        done(shelf, 10)
 
         response = ApiClient(alice).get(f"/api/regular_jobs/v1/pace?home_id={home.id}")
         self.assertEqual(response.status_code, 200, response.content[:300])
         paces = {p["job_id"]: p for p in response.json()}
-        self.assertEqual(set(paces), {new.id, forgotten.id})
+        self.assertEqual(set(paces), {new.id, forgotten.id, never.id, shelf.id, steady.id})
+        # Its year's count is the same days the schedule comparison counts.
+        self.assertEqual(paces[steady.id]["done_365"], paces[steady.id]["done"])
         self.assertEqual((paces[new.id]["intended"], paces[new.id]["done"], paces[new.id]["ratio"]), (8, 4, 2))
+        counts = lambda p: (p["done_30"], p["done_90"], p["done_365"], p["done_all"])  # noqa: E731
+        self.assertEqual(counts(paces[new.id]), (3, 5, 5, 5))  # 0, 2 and 4 weeks ago in the last 30 days
+        self.assertEqual(counts(paces[forgotten.id]), (0, 0, 0, 1))
+        self.assertEqual(counts(paces[never.id]), (0, 0, 0, 0))
+        self.assertEqual(counts(paces[shelf.id]), (1, 1, 1, 1))
+        for job_id in (never.id, shelf.id):
+            self.assertEqual(
+                [paces[job_id][k] for k in ("since", "intended", "done", "ratio")], [None] * 4
+            )
         self.assertEqual((paces[forgotten.id]["done"], paces[forgotten.id]["ratio"]), (0, None))
         self.assertGreaterEqual(paces[forgotten.id]["intended"], 52)
         stranger = make_user("stranger")

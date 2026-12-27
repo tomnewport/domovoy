@@ -530,12 +530,16 @@ export interface paths {
         };
         /**
          * Job Pace
-         * @description How often each of a home's active regular jobs was done over the last
-         *     year (or four of its cycles, if longer; or since it was first done),
-         *     against how often its rules scheduled it. The schedule is simulated over
-         *     the same period, so a seasonal job is only expected in season. `ratio` is
-         *     scheduled / done: 1 on schedule, 2 done half as often, 0.5 twice as often,
-         *     null if not done at all. Jobs without rules, or never done, are left out.
+         * @description How often each of a home's active regular jobs has been done.
+         *
+         *     `done_30`, `done_90`, `done_365`: times done in the last 30, 90 and 365
+         *     days; `done_all`: ever. Then, over the last year (or four of its cycles,
+         *     if longer; or since it was first done), against how often its rules
+         *     scheduled it: the schedule is simulated over the same period, so a
+         *     seasonal job is only expected in season. `ratio` is scheduled / done: 1
+         *     on schedule, 2 done half as often, 0.5 twice as often, null if not done
+         *     at all. `since`, `intended`, `done` and `ratio` are null for a job
+         *     without rules or never done.
          */
         get: operations["domovoy_apps_regular_job_api_v1_api_job_pace"];
         put?: never;
@@ -1606,21 +1610,27 @@ export interface components {
         };
         /**
          * JobPaceSchema
-         * @description How often a job was done, against how often its rules intended, over
-         *     the same period (see cycle.pace).
+         * @description How often a job has been done: counts over the last 30, 90 and 365
+         *     days and all time, and against how often its rules intended over the
+         *     same period (see cycle.pace).
          */
         JobPaceSchema: {
             /** Job Id */
             job_id: number;
-            /**
-             * Since
-             * Format: date
-             */
-            since: string;
+            /** Done 30 */
+            done_30: number;
+            /** Done 90 */
+            done_90: number;
+            /** Done 365 */
+            done_365: number;
+            /** Done All */
+            done_all: number;
+            /** Since */
+            since: string | null;
             /** Intended */
-            intended: number;
+            intended: number | null;
             /** Done */
-            done: number;
+            done: number | null;
             /** Ratio */
             ratio: number | null;
         };

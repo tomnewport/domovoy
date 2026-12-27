@@ -77,13 +77,19 @@ class RegularJobDefinitionSchema(ModelSchema):
 
 
 class JobPaceSchema(Schema):
-    """How often a job was done, against how often its rules intended, over
-    the same period (see cycle.pace)."""
+    """How often a job has been done: counts over the last 30, 90 and 365
+    days and all time, and against how often its rules intended over the
+    same period (see cycle.pace)."""
 
     job_id: int
-    since: date  # the period's start: a year ago, or when it was first done
-    intended: int  # times the rules scheduled it (in season only)
-    done: int  # times it was done
+    done_30: int  # times done in the last 30 days
+    done_90: int
+    done_365: int
+    done_all: int  # since it was first done
+    # Against the schedule; all null for a job without rules or never done.
+    since: Optional[date]  # the period's start: a year ago, or when it was first done
+    intended: Optional[int]  # times the rules scheduled it (in season only)
+    done: Optional[int]  # times it was done
     # intended / done: 1 on schedule, 2 done half as often as intended, 0.5
     # twice as often. Null if it wasn't done at all in the period.
     ratio: Optional[float]
