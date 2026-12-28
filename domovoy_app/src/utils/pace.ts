@@ -13,7 +13,9 @@ export interface PaceSummary {
   color: 'error' | 'warning' | 'success' | undefined
 }
 
-export function summarisePace(pace: JobPace, today = new Date()): PaceSummary {
+// Null for a job with nothing to compare (no rules, or never done).
+export function summarisePace(pace: JobPace, today = new Date()): PaceSummary | null {
+  if (pace.since == null || pace.intended == null || pace.done == null) return null
   const since = new Date(pace.since)
   const period =
     differenceInCalendarDays(today, since) >= 360

@@ -269,13 +269,18 @@ assignment's due/start dates. `200` → `RegularJobDefinitionSchema`, the job no
 `400` for a one-off job (change its deadline instead).
 
 ### `GET /pace` — how often each job was done, against its schedule
-Query param `home_id` (`404` if you aren't a member). For each active regular
-job, over the last year (or four of its cycles, if longer; or since it was
-first done): `intended`, the times its rules scheduled it, simulated over that
-period so a seasonal job is only expected in season; `done`, the times it was
-done; and `ratio`, intended / done (1 on schedule, 2 done half as often, 0.5
-twice as often, `null` if not done at all). Also `since`, the period's start.
-Jobs without rules, or never done, are left out. `200` → `list[JobPaceSchema]`.
+Query param `home_id` (`404` if you aren't a member). For every active regular
+job:
+- `done_30`, `done_90`, `done_365`: times done in the last 30, 90 and 365 days
+  (whole days in the home's time, today included); `done_all`: ever.
+- Over the last year (or four of its cycles, if longer; or since it was first
+  done): `intended`, the times its rules scheduled it, simulated over that
+  period so a seasonal job is only expected in season; `done`, the times it was
+  done; `ratio`, intended / done (1 on schedule, 2 done half as often, 0.5 twice
+  as often, `null` if not done at all); and `since`, the period's start. All four
+  are `null` for a job without rules or never done.
+
+`200` → `list[JobPaceSchema]`.
 
 ### `POST /definitions/{definition_id}/deactivate` — take a job out of use
 Instead of deleting it: it's no longer listed (unless `include_inactive`) or

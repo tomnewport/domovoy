@@ -2,7 +2,7 @@ from typing import Optional, Union, Literal
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Exists, Min, OuterRef, Q
+from django.db.models import Count, Exists, Min, OuterRef, Q
 from django.http import HttpRequest
 from ninja import Query, Router
 from datetime import date, datetime, timedelta
@@ -376,12 +376,16 @@ def list_completions(
 
 @regular_jobs_v1_router.get("/pace", response={200: list[JobPaceSchema]})
 def job_pace(request: HttpRequest, home_id: int):
-    """How often each of a home's active regular jobs was done over the last
-    year (or four of its cycles, if longer; or since it was first done),
-    against how often its rules scheduled it. The schedule is simulated over
-    the same period, so a seasonal job is only expected in season. `ratio` is
-    scheduled / done: 1 on schedule, 2 done half as often, 0.5 twice as often,
-    null if not done at all. Jobs without rules, or never done, are left out.
+    """How often each of a home's active regular jobs has been done.
+
+    `done_30`, `done_90`, `done_365`: times done in the last 30, 90 and 365
+    days; `done_all`: ever. Then, over the last year (or four of its cycles,
+    if longer; or since it was first done), against how often its rules
+    scheduled it: the schedule is simulated over the same period, so a
+    seasonal job is only expected in season. `ratio` is scheduled / done: 1
+    on schedule, 2 done half as often, 0.5 twice as often, null if not done
+    at all. `since`, `intended`, `done` and `ratio` are null for a job
+    without rules or never done.
     """
     try:
         home = request.user.home_set.get(id=home_id)
@@ -393,12 +397,26 @@ def job_pace(request: HttpRequest, home_id: int):
     }
     now = timezone.now()
     today = local_date(now)
-    first_done = dict(
-        RegularJobInstance.objects.filter(job_id__in=jobs)
+    totals = {
+        row["job_id"]: row
+        for row in RegularJobInstance.objects.filter(job_id__in=jobs, completed_at__isnull=False)
         .values("job_id")
-        .annotate(first=Min("completed_at"))
-        .values_list("job_id", "first")
-    )
+        .annotate(
+            first=Min("completed_at"),
+            done_all=Count("id"),
+            # Whole days in the home's time, today included: the same days the
+            # comparison with the schedule counts.
+            **{
+                f"done_{days}": Count(
+                    "id",
+                    filter=Q(completed_at__gte=start_of_day(today - timedelta(days=days - 1))),
+                )
+                for days in (30, 90, 365)
+            },
+        )
+        .order_by()
+    }
+    first_done = {job_id: row["first"] for job_id, row in totals.items()}
     # Each job's period: back a year (or four cycles), or to when it was first done.
     since = {
         job_id: max(
@@ -415,10 +433,23 @@ def job_pace(request: HttpRequest, home_id: int):
     ).values_list("job_id", "completed_at"):
         done[job_id].append(local_date(completed_at))
     paces = []
-    for job_id, start in since.items():
-        result = pace(Ruleset.model_validate(jobs[job_id].rules or {}), done[job_id], start, today)
-        if result:
-            paces.append(JobPaceSchema(job_id=job_id, **result))
+    for job_id in jobs:
+        counts = {
+            f"done_{period}": totals.get(job_id, {}).get(f"done_{period}", 0)
+            for period in (30, 90, 365, "all")
+        }
+        result = (
+            pace(Ruleset.model_validate(jobs[job_id].rules or {}), done[job_id], since[job_id], today)
+            if job_id in since
+            else None
+        )
+        paces.append(
+            JobPaceSchema(
+                job_id=job_id,
+                **counts,
+                **(result or {"since": None, "intended": None, "done": None, "ratio": None}),
+            )
+        )
     return paces
 
 
